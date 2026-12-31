@@ -1,0 +1,15 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "couplemood-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "FIREBASE_PROJECT_ID": "couple-mood-widget",
+    "FIREBASE_PROJECT_NUMBER": "1069766752012",
+    "FIREBASE_APP_ID": "1:1069766752012:android:3da25eb36cff90cbacfb29"
+  }
+}

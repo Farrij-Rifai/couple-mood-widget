@@ -1,0 +1,7 @@
+package id.couplemood
+
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+
+internal object AppCheckProvider {
+    fun factory() = DebugAppCheckProviderFactory.getInstance()
+}

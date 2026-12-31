@@ -1,0 +1,19 @@
+{
+  "name":"couple-mood-relay", "version":"1.0.0", "private":true, "type":"module",
+  "engines":{"node":">=22.19.0"},
+  "scripts":{
+    "build":"tsc",
+    "test":"npm run build && node --test tests/*.test.mjs && npm run test:worker",
+    "start":"node dist/index.js",
+    "build:worker":"tsc -p worker/tsconfig.json",
+    "test:worker":"npm run build:worker && node --test worker/tests/*.test.mjs",
+    "configure:worker":"node worker/scripts/configure.mjs",
+    "login:worker":"wrangler login",
+    "secret:worker":"wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON --config worker/wrangler.jsonc",
+    "dev:worker":"wrangler dev --config worker/wrangler.jsonc",
+    "deploy:worker":"wrangler deploy --config worker/wrangler.jsonc",
+    "check:worker":"wrangler deploy --dry-run --outdir .wrangler-build --config worker/wrangler.jsonc"
+  },
+  "dependencies":{"firebase-admin":"14.7.0","jose":"6.3.1"},
+  "devDependencies":{"@types/node":"26.6.12","typescript":"7.1.2","wrangler":"4.177.0"}
+}
