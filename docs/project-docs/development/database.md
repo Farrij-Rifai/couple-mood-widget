@@ -47,4 +47,6 @@ Room menyimpan undangan, pasangan, nomor urut, riwayat, antrean dan penanda dedu
 
 Snapshot keadaan domain disimpan sebagai satu baris Room terenkripsi Android Keystore. Transaksi mencakup pasangan, nomor urut, riwayat, deduplikasi dan outbox agar perubahan tetap atomik. DataStore menyimpan pilihan slot serta sakelar notifikasi. Mode demo debug menyimulasikan pasangan pada perangkat yang sama dan tidak mengirim FCM. Mode ini selalu diberi label.
 
+Snapshot juga menyimpan sisa kuota dasar/bonus, waktu akhir periode dan penanda reward sudah diklaim. Pembuatan mood, outbox dan pengurangan kuota disimpan bersama. Putus pairing dan hapus riwayat tidak menghapus kuota. Klaim reward mengikat waktu akhir periode; callback duplikat atau dari periode yang sudah berakhir diabaikan. Kuota lama yang belum tercatat dimulai saat mood pertama setelah pembaruan dibuat.
+
 Hitung batas 100 karakter dengan Unicode code point. Tolak baris baru. Usia antrean 24 jam dihitung sejak percobaan manual terakhir, sementara ID, isi dan nomor urut pesan tetap. Riwayat dibersihkan berdasarkan waktu kiriman, dengan waktu masa depan dibatasi ke waktu penerimaan lokal untuk perhitungan masa simpan. Penghapusan manual riwayat tidak menghapus deduplikasi dan nomor urut widget.

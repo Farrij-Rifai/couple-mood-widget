@@ -44,6 +44,7 @@ Indeks ini tidak menetapkan detail baru.
 - [Kontrak API](development/api-contract.md)
 - [Data lokal](development/database.md)
 - [Pengujian](development/testing.md)
+- [Panduan lengkap testing dua HP dan pengaturan Firebase](../PANDUAN-TESTING-2-HP-DAN-FIREBASE.md)
 - [Prototipe pairing Android](development/pairing-prototype.md)
 
 ## Operations

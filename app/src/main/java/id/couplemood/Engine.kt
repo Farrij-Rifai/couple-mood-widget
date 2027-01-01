@@ -94,6 +94,39 @@ class Engine(
 
     private fun pair(s: JSONObject) = s.getJSONObject("pair")
 
+    private fun quota(s: JSONObject): MoodQuota {
+        val q = s.optJSONObject("moodQuota") ?: return MoodQuota()
+        return MoodQuota(
+                q.getInt("base"),
+                q.getInt("bonus"),
+                q.getLong("resetAt"),
+                q.getBoolean("rewardClaimed"),
+            )
+            .at(clock())
+    }
+
+    private fun saveQuota(s: JSONObject, q: MoodQuota) {
+        s.put(
+            "moodQuota",
+            obj(
+                "base" to q.baseRemaining,
+                "bonus" to q.bonusRemaining,
+                "resetAt" to q.resetAt,
+                "rewardClaimed" to q.rewardClaimed,
+            ),
+        )
+    }
+
+    fun moodQuota(): MoodQuota = inspect(::quota)
+
+    /** Called only from the rewarded SDK's earned-reward callback for this period. */
+    fun grantMoodReward(expectedResetAt: Long): Boolean = change { s ->
+        val q = quota(s)
+        if (!s.has("pair") || !q.canWatchAd || q.resetAt != expectedResetAt) return@change false
+        saveQuota(s, q.copy(bonusRemaining = 2, rewardClaimed = true))
+        true
+    }
+
     fun connected() = inspect { it.has("pair") }
 
     fun status() = inspect {
@@ -276,8 +309,23 @@ class Engine(
         require(!s.has("lastSend") || clock() - s.getLong("lastSend") >= 1000) {
             "Tunggu sebentar sebelum mengirim lagi"
         }
+        val q = quota(s)
+        require(q.remaining > 0) {
+            if (q.canWatchAd)
+                "Kuota mood habis. Tonton iklan untuk 2 kiriman tambahan atau tunggu kuota pulih."
+            else "Kuota mood periode ini habis. Tunggu kuota berikutnya."
+        }
         val id =
             queueSession(s, "mood", obj("mood" to mood, "note" to if (note.isBlank()) "" else note))
+        saveQuota(
+            s,
+            q.copy(
+                baseRemaining = (q.baseRemaining - 1).coerceAtLeast(0),
+                bonusRemaining =
+                    if (q.baseRemaining == 0) q.bonusRemaining - 1 else q.bonusRemaining,
+                resetAt = if (q.resetAt == 0L) clock() + MOOD_QUOTA_HOUR else q.resetAt,
+            ),
+        )
         s.put("lastSend", clock())
         id
     }

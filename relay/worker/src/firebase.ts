@@ -127,7 +127,7 @@ export class GoogleFcm {
         body: JSON.stringify({ message: {
           fid: message.fid,
           data: { v: "1", payload: message.payload },
-          android: { ttl: `${message.ttlSeconds}s`, priority: "normal" },
+          android: { ttl: `${message.ttlSeconds}s`, priority: message.priority },
         } }),
         signal: AbortSignal.timeout(15_000),
       },

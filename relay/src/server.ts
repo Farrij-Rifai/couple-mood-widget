@@ -19,10 +19,10 @@ export function createRelay(deps:Dependencies) {
    const chunks:Buffer[]=[];let size=0;
    for await(const chunk of req){size+=chunk.length;if(size>8192){respond(413);return}chunks.push(Buffer.from(chunk))}
    let b:any;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{return respond(400)}
-   if(!b||b.v!==1||typeof b.fid!=='string'||!/^[-_A-Za-z0-9]{22}$/.test(b.fid)||!Number.isInteger(b.ttlSeconds)||b.ttlSeconds<1||b.ttlSeconds>86400||typeof b.payload!=='string'||!/^[-_A-Za-z0-9]+$/.test(b.payload))return respond(400);
+   if(!b||b.v!==1||typeof b.fid!=='string'||!/^[-_A-Za-z0-9]{22}$/.test(b.fid)||!Number.isInteger(b.ttlSeconds)||b.ttlSeconds<1||b.ttlSeconds>86400||typeof b.payload!=='string'||!/^[-_A-Za-z0-9]+$/.test(b.payload)||(b.priority!==undefined&&b.priority!=='normal'&&b.priority!=='high'))return respond(400);
    const data={v:'1',payload:b.payload};
    if(Buffer.byteLength('v1payload'+b.payload,'utf8')>4096)return respond(413);
-   await deps.send({fid:b.fid,data,android:{ttl:b.ttlSeconds*1000,priority:'normal'}});
+   await deps.send({fid:b.fid,data,android:{ttl:b.ttlSeconds*1000,priority:b.priority??'normal'}});
    respond(200);
   }catch(error:any){
    const code=error?.code;

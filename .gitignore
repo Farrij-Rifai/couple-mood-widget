@@ -19,3 +19,10 @@ relay/worker/.dev.vars*
 relay/worker/.env*
 *service-account*.json
 *firebase-adminsdk*.json
+
+.DS_Store
+**/signing.properties
+.local-signing/
+**/keystore.properties
+*.p12
+*.pfx

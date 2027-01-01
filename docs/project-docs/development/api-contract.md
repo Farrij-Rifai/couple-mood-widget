@@ -35,6 +35,8 @@ Gunakan HTTPS `POST /v1/messages` dengan header `X-Firebase-AppCheck` dan JSON b
 
 Balas 200 setelah FCM menerima permintaan. Tolak format atau ukuran salah (400/413), bukti aplikasi tidak valid (403) dan alamat yang sudah tidak terdaftar (410). Untuk 429, 5xx atau timeout gunakan jeda bertahap, hormati Retry-After dan pertahankan ID. Jangan mengulang kesalahan permanen tanpa perbaikan.
 
+Field opsional `priority` menerima `normal` atau `high`; tanpa field ini tetap `normal` agar klien lama kompatibel. Android mengirim `high` untuk mood/reaction yang menghasilkan notifikasi pengguna, dan `normal` untuk pesan kontrol. Prioritas diteruskan ke konfigurasi Android FCM tanpa mengubah payload privat. Perubahan ini perlu dideploy ke relay aktif. Prioritas tinggi mengurangi penundaan Doze, tetapi tidak menjamin pengiriman instan.
+
 Relay meneruskan pesan tanpa menyimpannya. Respons sukses berarti FCM menerima pesan. Jika relay tidak dapat memastikan pengiriman, percobaan ulang pada klien tetap memakai ID kiriman yang sama.
 
 ## Pesan logis

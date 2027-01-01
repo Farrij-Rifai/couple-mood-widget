@@ -3,8 +3,11 @@ package id.couplemood
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,6 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.gms.ads.*
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
@@ -79,6 +85,41 @@ private fun MoodApp(repo: Repository) {
     val snack = remember { SnackbarHostState() }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val context = LocalContext.current
+    val lifecycle = (LocalActivity.current as? LifecycleOwner)?.lifecycle
+    var quotaNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lifecycle, state.quota.resetAt) {
+        lifecycle?.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            quotaNow = System.currentTimeMillis()
+            while (state.quota.resetAt > quotaNow) {
+                delay(1000)
+                quotaNow = System.currentTimeMillis()
+            }
+        }
+    }
+    val quota = state.quota.at(quotaNow)
+    LaunchedEffect(
+        lifecycle,
+        state.loaded,
+        state.connected,
+        state.demo,
+        state.notificationPermissionAsked,
+    ) {
+        lifecycle?.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (
+                state.loaded &&
+                    state.connected &&
+                    !state.demo &&
+                    !state.notificationPermissionAsked &&
+                    Build.VERSION.SDK_INT >= 33 &&
+                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+            ) {
+                repo.notificationPermissionRequested()
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
     LaunchedEffect(state.error) {
         if (state.error.isNotEmpty()) {
             snack.showSnackbar(state.error)
@@ -155,6 +196,45 @@ private fun MoodApp(repo: Repository) {
                     } else {
                         item { PartnerCard(state) }
                         item {
+                            Panel {
+                                Text(
+                                    "Sisa kuota mood: ${quota.remaining}",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    "Dasar ${quota.baseRemaining}/2 · Tambahan iklan ${quota.bonusRemaining}/2",
+                                    color = Muted,
+                                    fontSize = 13.sp,
+                                )
+                                if (quota.resetAt > 0) {
+                                    val seconds =
+                                        ((quota.resetAt - quotaNow + 999) / 1000).coerceAtLeast(0)
+                                    Text(
+                                        "Kuota dasar pulih dalam %02d:%02d"
+                                            .format(
+                                                java.util.Locale.ROOT,
+                                                seconds / 60,
+                                                seconds % 60,
+                                            ),
+                                        color = Muted,
+                                        fontSize = 13.sp,
+                                    )
+                                } else
+                                    Text(
+                                        "2 kiriman per jam sejak kiriman pertama.",
+                                        color = Muted,
+                                        fontSize = 13.sp,
+                                    )
+                                if (quota.canWatchAd) RewardedMoodButton(quota.resetAt, repo)
+                                if (quota.rewardClaimed)
+                                    Text(
+                                        "Hadiah iklan periode ini sudah diterima. Maksimal 4 mood per periode.",
+                                        color = Muted,
+                                        fontSize = 12.sp,
+                                    )
+                            }
+                        }
+                        item {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -172,7 +252,12 @@ private fun MoodApp(repo: Repository) {
                                         fontSize = 13.sp,
                                     )
                                 }
-                                TextButton(onClick = { note = true }) { Text("+ Catatan") }
+                                TextButton(
+                                    onClick = { note = true },
+                                    enabled = quota.remaining > 0,
+                                ) {
+                                    Text("+ Catatan")
+                                }
                             }
                         }
                         item {
@@ -186,6 +271,7 @@ private fun MoodApp(repo: Repository) {
                                         Modifier.weight(1f),
                                         onClick = { repo.send(id, "") },
                                         onLongClick = { slot = i },
+                                        enabled = quota.remaining > 0,
                                     )
                                 }
                             }
@@ -202,6 +288,7 @@ private fun MoodApp(repo: Repository) {
                         item {
                             TextButton(
                                 onClick = { repo.resend() },
+                                enabled = quota.remaining > 0,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text("Kirim Ulang Status")
@@ -234,11 +321,17 @@ private fun MoodApp(repo: Repository) {
                             item {
                                 TextButton(
                                     onClick = {
-                                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                                .putExtra(
+                                                    Settings.EXTRA_APP_PACKAGE,
+                                                    context.packageName,
+                                                )
+                                        )
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("Izinkan notifikasi pasangan")
+                                    Text("Atur izin notifikasi HP")
                                 }
                             }
                     }
@@ -295,6 +388,38 @@ private fun MoodApp(repo: Repository) {
                     }
                     item { PrivacyOptions() }
                     item {
+                        Panel {
+                            Text("Pembaruan di latar belakang", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Izinkan notifikasi agar mood pasangan segera memberi kabar. Jika pembaruan terlambat, periksa pembatasan baterai Couple Mood di pengaturan HP.",
+                                color = Muted,
+                                fontSize = 13.sp,
+                            )
+                            TextButton(
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(
+                                                Settings.EXTRA_APP_PACKAGE,
+                                                context.packageName,
+                                            )
+                                    )
+                                }
+                            ) {
+                                Text("Pengaturan notifikasi HP")
+                            }
+                            TextButton(
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                    )
+                                }
+                            ) {
+                                Text("Pengaturan baterai")
+                            }
+                        }
+                    }
+                    item {
                         InfoCard(
                             "Widget di layar utama",
                             "Tambahkan widget Couple Mood ukuran 2×2 atau 4×1 dari menu widget HP. Ketuk widget untuk membuka aplikasi.",
@@ -320,7 +445,7 @@ private fun MoodApp(repo: Repository) {
                         }
                     item {
                         Text(
-                            "COUPLE MOOD  /  1.0\nDua orang. Satu ruang berbagi rasa.",
+                            "COUPLE MOOD  /  ${BuildConfig.VERSION_NAME}\nDua orang. Satu ruang berbagi rasa.",
                             color = Muted,
                             fontSize = 12.sp,
                             lineHeight = 21.sp,
@@ -471,17 +596,27 @@ private fun PartnerCard(state: UiState) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MoodButton(m: Mood, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun MoodButton(
+    m: Mood,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    enabled: Boolean = true,
+) {
     Column(
         modifier
             .testTag("send-${m.id}")
             .background(Surface, RoundedCornerShape(22.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(onClick = { if (enabled) onClick() }, onLongClick = onLongClick)
             .padding(vertical = 19.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(m.emoji, fontSize = 32.sp)
+        Text(
+            m.emoji,
+            fontSize = 32.sp,
+            color = if (enabled) Color.Unspecified else Muted.copy(alpha = .5f),
+        )
         Text(m.name, color = Muted, fontSize = 10.sp, maxLines = 1)
     }
 }

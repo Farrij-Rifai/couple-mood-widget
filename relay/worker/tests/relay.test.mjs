@@ -28,7 +28,17 @@ test('Worker acknowledges only after the FCM send completes', async () => {
   assert.equal(completed, false);
   finish();
   assert.equal((await result).status, 200);
-  assert.deepEqual(s.calls, [{ fid: body.fid, ttlSeconds: body.ttlSeconds, payload: body.payload }]);
+  assert.deepEqual(s.calls, [{ fid: body.fid, ttlSeconds: body.ttlSeconds, payload: body.payload, priority: 'normal' }]);
+});
+
+test('Worker forwards high priority for visible notifications and rejects unknown priorities', async () => {
+  const s = setup();
+  assert.equal((await s.handle(request({ ...body, priority: 'high' }))).status, 200);
+  assert.equal(s.calls[0].priority, 'high');
+  for (const priority of ['urgent', null, 1]) {
+    assert.equal((await s.handle(request({ ...body, priority }))).status, 400);
+  }
+  assert.equal(s.calls.length, 1);
 });
 
 test('Worker rejects missing proof and malformed data without an FCM send', async () => {

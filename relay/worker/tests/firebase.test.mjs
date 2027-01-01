@@ -10,7 +10,7 @@ const resolver = createLocalJWKSet({ keys: [jwk] });
 const appId = '1:123456789:android:abcdef';
 const account = { project_id: 'test-project', client_email: 'relay@test-project.iam.gserviceaccount.com',
   private_key: await exportPKCS8(privateKey) };
-const packet = { fid: 'c123456789012345678901', ttlSeconds: 86400, payload: 'YWJjZA' };
+const packet = { fid: 'c123456789012345678901', ttlSeconds: 86400, payload: 'YWJjZA', priority: 'high' };
 async function appToken(overrides = {}) {
   const now = Math.floor(Date.now() / 1000);
   return new SignJWT({ iss: 'https://firebaseappcheck.googleapis.com/123456789',
@@ -58,7 +58,7 @@ test('Google OAuth exchange and FCM HTTP v1 body match the application contract'
     assert.equal(url, 'https://fcm.googleapis.com/v1/projects/test-project/messages:send');
     assert.equal(init.headers.Authorization, 'Bearer test-access-token');
     assert.deepEqual(JSON.parse(init.body), { message: { fid: packet.fid,
-      data: { v: '1', payload: packet.payload }, android: { ttl: '86400s', priority: 'normal' } } });
+      data: { v: '1', payload: packet.payload }, android: { ttl: '86400s', priority: 'high' } } });
     return Response.json({ name: 'projects/test-project/messages/1' });
   };
   const fcm = new GoogleFcm(account, mock, () => now);

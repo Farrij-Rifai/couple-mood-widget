@@ -2,6 +2,7 @@ export interface RelayMessage {
   fid: string;
   ttlSeconds: number;
   payload: string;
+  priority: "normal" | "high";
 }
 
 export interface RelayDependencies {
@@ -66,11 +67,12 @@ async function readMessage(request: Request): Promise<RelayMessage> {
     b.v !== 1 || typeof b.fid !== "string" || !/^[-_A-Za-z0-9]{22}$/.test(b.fid) ||
     typeof b.ttlSeconds !== "number" || !Number.isInteger(b.ttlSeconds) ||
     b.ttlSeconds < 1 || b.ttlSeconds > 86400 ||
-    typeof b.payload !== "string" || !/^[-_A-Za-z0-9]+$/.test(b.payload)
+    typeof b.payload !== "string" || !/^[-_A-Za-z0-9]+$/.test(b.payload) ||
+    (b.priority !== undefined && b.priority !== "normal" && b.priority !== "high")
   ) throw new RelayError(400);
   // Both FCM data keys and values count toward the 4096-byte limit.
   if (9 + b.payload.length > 4096) throw new RelayError(413);
-  return { fid: b.fid, ttlSeconds: b.ttlSeconds, payload: b.payload };
+  return { fid: b.fid, ttlSeconds: b.ttlSeconds, payload: b.payload, priority: b.priority ?? "normal" };
 }
 
 export function createWorkerRelay(deps: RelayDependencies) {

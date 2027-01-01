@@ -2,6 +2,7 @@ package id.couplemood
 
 import android.app.*
 import android.content.*
+import android.os.Build
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
@@ -34,6 +35,8 @@ data class UiState(
     val notifyReaction: Boolean = true,
     val demo: Boolean = false,
     val error: String = "",
+    val notificationPermissionAsked: Boolean = false,
+    val quota: MoodQuota = MoodQuota(),
 )
 
 class MoodApplication : Application() {
@@ -127,6 +130,8 @@ class Repository private constructor(private val context: Context) {
                 prefs[booleanPreferencesKey("notifyReaction")] ?: true,
                 demo,
                 error,
+                prefs[booleanPreferencesKey("notificationPermissionAsked")] ?: false,
+                e.moodQuota(),
             )
     }
 
@@ -176,6 +181,12 @@ class Repository private constructor(private val context: Context) {
 
     fun retry(id: String) = action { engine().retry(id) }
 
+    fun rewardMood(resetAt: Long) = action {
+        require(engine().grantMoodReward(resetAt)) {
+            "Hadiah tidak ditambahkan karena kuota sudah pulih atau hadiah periode ini sudah diterima."
+        }
+    }
+
     fun disconnect(delete: Boolean) = action { engine().disconnect(delete) }
 
     fun resend() = action {
@@ -200,6 +211,13 @@ class Repository private constructor(private val context: Context) {
     fun notification(kind: String, enabled: Boolean) = action {
         require(kind == "Mood" || kind == "Reaction")
         prefs = context.preferences.edit { it[booleanPreferencesKey("notify$kind")] = enabled }
+    }
+
+    fun notificationPermissionRequested() = action {
+        prefs =
+            context.preferences.edit {
+                it[booleanPreferencesKey("notificationPermissionAsked")] = true
+            }
     }
 
     fun demo() = action {
@@ -250,13 +268,26 @@ class Repository private constructor(private val context: Context) {
         schedule()
     }
 
-    suspend fun incoming(payload: String) {
+    suspend fun incoming(payload: String, expedited: Boolean = false) {
         initialized.await()
         val event = real.receive(payload)
+        scheduleWidgetUpdate(expedited)
         if (event != null) notify(event)
         refresh()
-        MoodWidget().updateAllWidgets(context)
         schedule()
+    }
+
+    private fun scheduleWidgetUpdate(expedited: Boolean) {
+        val work = OneTimeWorkRequestBuilder<WidgetUpdateWorker>()
+        if (expedited && Build.VERSION.SDK_INT >= 31)
+            work.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork("mood-widget-update", ExistingWorkPolicy.REPLACE, work.build())
+    }
+
+    suspend fun updateWidgets() {
+        initialized.await()
+        MoodWidget().updateAllWidgets(context)
     }
 
     private fun notify(event: Incoming) {
@@ -281,6 +312,7 @@ class Repository private constructor(private val context: Context) {
                     .setContentTitle(event.title)
                     .setContentText("Ketuk untuk membuka Couple Mood")
                     .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .setCategory(Notification.CATEGORY_MESSAGE)
                     .setContentIntent(intent)
                     .setAutoCancel(true)
                     .build(),
@@ -296,9 +328,10 @@ class Repository private constructor(private val context: Context) {
                     Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
                 )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                .build()
+        if (Build.VERSION.SDK_INT >= 31)
+            work.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
         WorkManager.getInstance(context)
-            .enqueueUniqueWork("mood-send", ExistingWorkPolicy.APPEND_OR_REPLACE, work)
+            .enqueueUniqueWork("mood-send", ExistingWorkPolicy.APPEND_OR_REPLACE, work.build())
     }
 
     suspend fun drain(): Boolean {
@@ -332,7 +365,14 @@ class Repository private constructor(private val context: Context) {
                 conn.setRequestProperty("X-Firebase-AppCheck", proof)
                 conn.outputStream.use {
                     it.write(
-                        obj("v" to 1, "fid" to q.fid, "ttlSeconds" to 86400, "payload" to q.payload)
+                        obj(
+                                "v" to 1,
+                                "fid" to q.fid,
+                                "ttlSeconds" to 86400,
+                                "payload" to q.payload,
+                                "priority" to
+                                    if (q.kind in listOf("mood", "reaction")) "high" else "normal",
+                            )
                             .toString()
                             .toByteArray()
                     )
@@ -400,7 +440,10 @@ class MessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val payload = message.data["payload"] ?: return
-        runBlocking(Dispatchers.IO) { Repository.get(this@MessagingService).incoming(payload) }
+        runBlocking(Dispatchers.IO) {
+            Repository.get(this@MessagingService)
+                .incoming(payload, message.priority == RemoteMessage.PRIORITY_HIGH)
+        }
     }
 }
 
@@ -416,5 +459,20 @@ class CleanupWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         withContext(Dispatchers.IO) {
             Repository.get(applicationContext).cleanup()
             Result.success()
+        }
+}
+
+class WidgetUpdateWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
+    override suspend fun doWork() =
+        withContext(Dispatchers.IO) {
+            try {
+                Repository.get(applicationContext).updateWidgets()
+                Result.success()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Result.retry()
+            }
         }
 }

@@ -283,4 +283,128 @@ class EngineTest {
         assertFalse(store.read().contains(packet.payload))
         assertTrue(a.pending().isEmpty())
     }
+
+    private fun exhaustBase(a: Engine) {
+        a.mood("01", "")
+        now += 1001
+        a.mood("02", "")
+        now += 1001
+    }
+
+    @Test
+    fun moodQuotaStartsAtFirstSendEvenIfOneAllowanceIsUnused() {
+        val (a, _) = pair()
+        assertEquals(MoodQuota(), a.moodQuota())
+        val first = now
+        a.mood("01", "")
+        assertEquals(1, a.moodQuota().remaining)
+        assertEquals(first + MOOD_QUOTA_HOUR, a.moodQuota().resetAt)
+        now = first + MOOD_QUOTA_HOUR - 1
+        assertEquals(1, a.moodQuota().remaining)
+        now++
+        assertEquals(MoodQuota(), a.moodQuota())
+        a.mood("02", "")
+        assertEquals(1, a.moodQuota().remaining)
+        assertEquals(now + MOOD_QUOTA_HOUR, a.moodQuota().resetAt)
+    }
+
+    @Test
+    fun secondSendDoesNotRestartQuotaTimerAndThirdNeedsReward() {
+        val (a, _) = pair()
+        val first = now
+        a.mood("01", "")
+        now += MOOD_QUOTA_HOUR / 2
+        a.mood("02", "")
+        now += 1001
+        assertEquals(first + MOOD_QUOTA_HOUR, a.moodQuota().resetAt)
+        assertThrows(IllegalArgumentException::class.java) { a.mood("03", "") }
+        assertEquals(2, a.history().size)
+        assertTrue(a.moodQuota().canWatchAd)
+    }
+
+    @Test
+    fun rewardAddsExactlyTwoOncePerHourAndCannotStack() {
+        val (a, _) = pair()
+        assertFalse(a.grantMoodReward(0))
+        a.mood("01", "")
+        assertFalse(a.grantMoodReward(a.moodQuota().resetAt))
+        now += 1001
+        a.mood("02", "")
+        val period = a.moodQuota().resetAt
+        assertTrue(a.grantMoodReward(period))
+        assertEquals(2, a.moodQuota().bonusRemaining)
+        assertFalse(a.grantMoodReward(period))
+        repeat(2) {
+            now += 1001
+            a.mood("03", "")
+        }
+        now += 1001
+        assertThrows(IllegalArgumentException::class.java) { a.mood("04", "") }
+        assertFalse(a.moodQuota().canWatchAd)
+        assertFalse(a.grantMoodReward(period))
+        assertEquals(4, a.history().size)
+        assertEquals(period, a.moodQuota().resetAt)
+    }
+
+    @Test
+    fun expiredBonusDoesNotCarryOverAndOldAdCallbackCannotRewardNewHour() {
+        val (a, _) = pair()
+        exhaustBase(a)
+        val oldPeriod = a.moodQuota().resetAt
+        assertTrue(a.grantMoodReward(oldPeriod))
+        now = oldPeriod
+        assertEquals(MoodQuota(), a.moodQuota())
+        exhaustBase(a)
+        assertFalse(a.grantMoodReward(oldPeriod))
+        assertTrue(a.grantMoodReward(a.moodQuota().resetAt))
+        assertEquals(2, a.moodQuota().remaining)
+    }
+
+    @Test
+    fun quotaAndRewardPersistAfterRestartAndRePairing() {
+        val store = MemorySnapshot()
+        val a = Engine(store, { now }).also { it.address("host-address") }
+        val b = engine("peer-address")
+        b.join(a.invite())
+        transfer(b, a)
+        transfer(a, b)
+        exhaustBase(a)
+        val period = a.moodQuota().resetAt
+        assertTrue(a.grantMoodReward(period))
+        val restored = Engine(store, { now })
+        assertEquals(a.moodQuota(), restored.moodQuota())
+        restored.disconnect(false)
+        val c = engine("another-peer")
+        c.join(restored.invite())
+        transfer(c, restored)
+        transfer(restored, c)
+        assertEquals(2, restored.moodQuota().bonusRemaining)
+        assertFalse(restored.grantMoodReward(period))
+    }
+
+    @Test
+    fun retriesAndReactionsDoNotConsumeMoodAllowance() {
+        val (a, b) = pair()
+        val id = a.mood("01", "")
+        val quota = a.moodQuota()
+        a.failed(id)
+        a.retry(id)
+        assertEquals(quota, a.moodQuota())
+        transfer(a, b)
+        b.react(id, "❤️")
+        assertEquals(MoodQuota(), b.moodQuota())
+        assertEquals(quota, a.moodQuota())
+    }
+
+    @Test
+    fun invalidNotesAndCooldownDoNotSpendQuotaAndClockRollbackDoesNotRefillIt() {
+        val (a, _) = pair()
+        assertThrows(IllegalArgumentException::class.java) { a.mood("01", "x".repeat(101)) }
+        assertEquals(2, a.moodQuota().remaining)
+        a.mood("01", "")
+        assertThrows(IllegalArgumentException::class.java) { a.mood("02", "") }
+        assertEquals(1, a.moodQuota().remaining)
+        now -= MOOD_QUOTA_HOUR
+        assertEquals(1, a.moodQuota().remaining)
+    }
 }

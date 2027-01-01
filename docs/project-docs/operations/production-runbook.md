@@ -6,7 +6,7 @@ Persiapan rilis dan diagnosis masalah operasional MVP.
 
 ## Important
 
-Relay publik sudah aktif; delivery HP, distribusi produksi Android dan prosedur rollback belum diuji.
+APK release 1.1.0 (2) sudah disiapkan untuk pengujian dua HP; gunakan [panduan utama](../../PANDUAN-TESTING-2-HP-DAN-FIREBASE.md). Sertifikat Firebase dan kebijakan sideload sudah diverifikasi melalui API. Delivery HP, attestation perangkat dan prosedur rollback belum diuji.
 
 ## Table of Contents
 
@@ -31,7 +31,7 @@ Tidak menyediakan perintah deployment atau pemulihan yang belum dapat dijalankan
 ## Sebelum rilis
 
 - Jalankan [matriks pengujian](../development/testing.md) pada perangkat nyata.
-- Ambil ID produksi dari [ID-Admob.md](../../ID-Admob.md). Gunakan App ID (baris pertama dengan pemisah `~`) untuk konfigurasi aplikasi dan unit Banner untuk layar riwayat saja. Rewarded dan Native tidak diaktifkan pada MVP.
+- Ambil ID produksi dari [ID-Admob.md](../../ID-Admob.md). Gunakan App ID (baris pertama dengan pemisah `~`) untuk konfigurasi aplikasi, Banner untuk layar riwayat, dan Rewarded untuk tambahan kuota yang dipilih pengguna. Native tidak diaktifkan. Verifikasi callback reward, iklan ditutup, gagal muat dan consent pada perangkat sebelum rilis.
 - Gunakan iklan uji selama pengembangan. Sebelum rilis, verifikasi konfigurasi AdMob, app-ads.txt, kebijakan privasi, dan deklarasi Data Safety sesuai data yang benar-benar ditangani.
 - Pastikan kredensial relay tidak ikut dalam aplikasi. Verifikasi log tidak merekam key, badan permintaan, atau isi pesan.
 - Gunakan Firebase Spark dan Cloudflare Workers Free sesuai preferensi biaya pengguna. Verifikasi service account hanya memiliki izin FCM yang diperlukan, secret disimpan di Workers Secrets, App Check aktif, serta pemakaian request dan CPU sesuai batas Free. Catat URL Worker, versi deployment, penanggung jawab dan langkah rollback setelah lingkungan tersedia.

@@ -1,4 +1,6 @@
+import java.io.File
 import java.net.URI
+import java.util.Properties
 
 plugins {
     id("com.android.application") version "9.2.1"
@@ -26,10 +28,23 @@ require(relay.isEmpty() || validRelay) {
     "relayUrl harus berupa URL HTTPS tanpa query atau kredensial"
 }
 
-val signingStore = providers.environmentVariable("COUPLE_SIGNING_STORE_FILE").orNull
-val signingStorePassword = providers.environmentVariable("COUPLE_SIGNING_STORE_PASSWORD").orNull
-val signingAlias = providers.environmentVariable("COUPLE_SIGNING_KEY_ALIAS").orNull
-val signingKeyPassword = providers.environmentVariable("COUPLE_SIGNING_KEY_PASSWORD").orNull
+// Existing external signing takes precedence; local fallback is excluded from Git.
+val externalSigningFile =
+    File(System.getProperty("user.home"), ".config/couple-mood/signing.properties")
+val signingFile =
+    if (externalSigningFile.isFile) externalSigningFile
+    else rootProject.file(".local-signing/keystore.properties")
+val signing =
+    Properties().apply { if (signingFile.isFile) signingFile.inputStream().use { load(it) } }
+
+fun signingValue(name: String): String? =
+    providers.environmentVariable(name).orNull ?: signing.getProperty(name)
+
+val signingStore = signingValue("COUPLE_SIGNING_STORE_FILE")
+val signingStorePassword = signingValue("COUPLE_SIGNING_STORE_PASSWORD")
+val signingAlias = signingValue("COUPLE_SIGNING_KEY_ALIAS")
+val signingKeyPassword = signingValue("COUPLE_SIGNING_KEY_PASSWORD")
+val testReleaseAds = providers.gradleProperty("testAds").orElse("false").get() == "true"
 val signingReady =
     listOf(signingStore, signingStorePassword, signingAlias, signingKeyPassword).all {
         !it.isNullOrBlank()
@@ -43,8 +58,8 @@ android {
         minSdk = 26
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         buildConfigField("String", "RELAY", "\"$relay\"")
     }
     buildFeatures {
@@ -64,11 +79,25 @@ android {
         debug {
             manifestPlaceholders["adsId"] = "ca-app-pub-3940256099942544~3347511713"
             buildConfigField("String", "BANNER", "\"ca-app-pub-3940256099942544/6300978111\"")
+            buildConfigField("String", "REWARDED", "\"ca-app-pub-3940256099942544/5224354917\"")
         }
         release {
             if (signingReady) signingConfig = signingConfigs.getByName("production")
-            manifestPlaceholders["adsId"] = "ca-app-pub-3575766394070384~9587622387"
-            buildConfigField("String", "BANNER", "\"ca-app-pub-3575766394070384/6781495649\"")
+            manifestPlaceholders["adsId"] =
+                if (testReleaseAds) "ca-app-pub-3940256099942544~3347511713"
+                else "ca-app-pub-3575766394070384~9587622387"
+            buildConfigField(
+                "String",
+                "BANNER",
+                if (testReleaseAds) "\"ca-app-pub-3940256099942544/6300978111\""
+                else "\"ca-app-pub-3575766394070384/6781495649\"",
+            )
+            buildConfigField(
+                "String",
+                "REWARDED",
+                if (testReleaseAds) "\"ca-app-pub-3940256099942544/5224354917\""
+                else "\"ca-app-pub-3575766394070384/7180950892\"",
+            )
         }
     }
     compileOptions {
@@ -85,7 +114,10 @@ tasks
                 "Konfigurasikan google-services.json dan -PrelayUrl=https://..."
             }
             check(signingReady) {
-                "Konfigurasikan empat variabel COUPLE_SIGNING_* untuk signing rilis"
+                "Jalankan scripts/siapkan-rilis.command sekali atau konfigurasikan COUPLE_SIGNING_*"
+            }
+            check(signingAlias?.lowercase() != "androiddebugkey") {
+                "Signing release harus menggunakan keystore release, bukan Android debug key"
             }
         }
     }

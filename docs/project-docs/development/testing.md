@@ -53,9 +53,13 @@ Uji tambahan sesuai [aturan interaksi](../foundation/prd.md#aturan-interaksi) de
 
 ## Pemeriksaan rilis
 
-Coba pada perangkat Android nyata untuk latar belakang, Doze, koneksi putus dan pulih, serta kedua ukuran widget. Rekam perangkat dan versi yang dipakai. Target API 26–37. Prioritaskan emulator API 26, 32, 33 dan 37 untuk batas dukungan serta perubahan izin. Gunakan satu HP bila tersedia. Simulasi tiga klien tidak memerlukan tiga HP.
+Coba pada perangkat Android nyata untuk latar belakang, Doze, koneksi putus dan pulih, serta kedua ukuran widget. Rekam perangkat dan versi yang dipakai. Target API 26–37. Prioritaskan emulator API 26, 32, 33 dan 37 untuk batas dukungan serta perubahan izin. Pengujian penerimaan aktif memakai dua HP fisik sesuai panduan release. Simulasi klien tetap hanya untuk tes domain.
 
 ## Verifikasi implementasi v1
+
+Pembaruan 1 Januari 2027 menambahkan kuota mood: 2 dasar per jam sejak penggunaan pertama, satu reward +2 tanpa penumpukan, maksimal 4 per periode. Tes domain mencakup batas jam persis, timer saat sisa satu, kuota setelah restart/pairing ulang, callback reward duplikat/kedaluwarsa, retry tanpa biaya ulang, validasi gagal dan jam mundur. Tes relay menambahkan prioritas `high` untuk mood/reaction serta validasi field opsional. Hasil lokal: 24 tes domain, 7 tes Node dan 14 tes Worker lulus; build APK debug, APK instrumentasi dan lint debug berhasil. Bundling Worker dry run lulus. Tidak ada deployment pada sesi ini.
+
+Validasi perangkat masih diperlukan untuk izin notifikasi setelah pairing nyata, notifikasi saat aplikasi ditutup/Doze, pembaruan beberapa widget saat sesi Glance masih aktif, opacity pada wallpaper terang/gelap, pemulihan setelah reboot serta alur rewarded (consent, selesai, ditutup sebelum hadiah, gagal muat, rotasi dan batas jam saat iklan tampil). Tiga tes instrumentasi yang ada hanya dikompilasi. Relay terbaru harus dideploy sebelum pengaturan prioritas baru berlaku di layanan aktif.
 
 Uji domain JVM memakai penyimpanan snapshot terpisah dan waktu terkontrol. Cakup pemilihan pemenang, restart, konfirmasi ulang, pembatalan, batas waktu, mood, reaction terbalik, deduplikasi, antrean dan putus sesi. Uji relay memakai pengirim FCM dan pemeriksa App Check pengganti. Tidak diperlukan tiga HP. Build debug tanpa konfigurasi Firebase menggunakan mode demo berlabel. Pengiriman produksi memerlukan google-services.json dan URL relay HTTPS.
 
@@ -78,7 +82,7 @@ Hasil lokal 29 Desember 2026:
 - Tes instrumentasi belum dijalankan. Emulator 37.3.10 dengan image API 37 arm64 dicoba secara headless di macOS. Guest mulai boot, tetapi akselerasi HVF tidak aktif dan proses QEMU macet lalu keluar dengan kode 139 sebelum Android siap. Status ADB `device` sempat muncul, tetapi perintah shell dan instalasi APK tidak berhasil.
 - Belum ada hasil screenshot runtime, uji launcher/widget, FCM, Play Integrity, Doze atau validasi lintas versi Android. Build yang lulus tidak menggantikan pemeriksaan tersebut.
 
-Artefak aplikasi aktif: `app/build/outputs/apk/debug/app-debug.apk`. Laporan domain: `app/build/reports/tests/testDebugUnitTest/index.html`. Laporan lint: `app/build/reports/lint-results-debug.html`. Log lokal toolchain tersimpan di `.prototype-tools/` dan tidak masuk versi kode.
+Artefak aktif untuk pengujian dua HP: `app/build/outputs/apk/release/app-release.apk` (1.1.0/2). APK debug dalam catatan historis berikut bukan artefak distribusi pengujian ini. Laporan domain: `app/build/reports/tests/testDebugUnitTest/index.html`. Laporan lint: `app/build/reports/lint-results-debug.html`. Log lokal toolchain tersimpan di `.prototype-tools/` dan tidak masuk versi kode.
 
 ### Migrasi Workers Free — 29 Desember 2026
 
@@ -112,4 +116,17 @@ Perbaikan dideploy sebagai versi `b52701f0-db9c-4374-920d-eb76ac030ef1`. Tiga pe
 
 Empat event tail memberikan CPU **11, 2, 4, 2 ms**, wall time 348, 285, 300, 292 ms, outcome `ok`, tanpa exception atau log kegagalan. Satu sampel melampaui batas nominal Workers Free 10 ms. [Batas Cloudflare](https://developers.cloudflare.com/workers/platform/limits/) menjelaskan kelonggaran sesekali pada isolate, tetapi pelampauan berulang dapat menghentikan eksekusi. Jangan menganggap hasil ini jaminan semua cold request atau beban nyata lolos. Paket tidak dinaikkan; tidak ditambahkan KV, D1 atau layanan berbayar.
 
-APK debug yang tersedia sudah berisi konfigurasi Firebase dan URL relay yang benar; aktivasi API serta perbaikan server tidak membutuhkan rebuild APK. `adb devices` saat verifikasi tidak menampilkan perangkat terhubung. Debug token masing-masing HP belum didaftarkan atau diverifikasi. Tes pairing/delivery nyata, widget, Doze, Play Integrity dan kompatibilitas lintas versi tetap belum lulus. Panduan token debug ada di [README root](../../../README.md#hubungkan-firebase-dan-relay).
+APK debug yang tersedia sudah berisi konfigurasi Firebase dan URL relay yang benar; aktivasi API serta perbaikan server tidak membutuhkan rebuild APK. `adb devices` saat verifikasi tidak menampilkan perangkat terhubung. Debug token masing-masing HP belum didaftarkan atau diverifikasi. Tes pairing/delivery nyata, widget, Doze, Play Integrity dan kompatibilitas lintas versi tetap belum lulus. Catatan ini merekam pengujian debug terdahulu. Panduan yang berlaku sekarang: [testing release dua HP](../../PANDUAN-TESTING-2-HP-DAN-FIREBASE.md).
+
+
+### Persiapan APK release dua HP — 1 Januari 2027
+
+Artefak tunggal: `app/build/outputs/apk/release/app-release.apk`, package `id.couplemood`, versi 1.1.0 (2), minimum API 26 dan target API 37. Dibangun dengan `scripts/siapkan-rilis.command`: `assembleRelease`, `lintRelease`, dan 24 tes domain bersama melalui `testDebugUnitTest` lulus. Konfigurasi AGP ini hanya menyediakan task unit test debug. Relay: 7 tes Node dan 14 tes Worker lulus. Lint release: 0 error dan 23 warning (atribut API baru serta pemberitahuan versi tool/dependensi).
+
+APK berukuran 15.572.216 byte. SHA-256 file saat verifikasi: `fc73239ff802712f522410370032727e71d49fa2d3abf1b0785ae8d7265157e9`. Rebuild dapat mengubah hash file, sedangkan sertifikat signing harus tetap sama. `apksigner` memverifikasi satu penanda tangan CN=Couple Mood, RSA 3072, signature v2 valid; `zipalign -c -P 16 4` lulus. Manifest release tidak mengaktifkan debuggable, backup false dan cleartext false. Pemindaian DEX menemukan PlayIntegrityAppCheckProviderFactory dan tidak menemukan DebugAppCheckProviderFactory. Pemeriksaan ZIP tidak menemukan nama file kredensial server/keystore atau penanda PEM private key. APK memuat URL Worker yang benar dan unit iklan uji Google; provider keamanan tetap release.
+
+SHA-256 sertifikat release `A5:E1:37:F7:57:A2:03:BB:CB:E0:D5:A3:3B:5F:50:8F:C4:30:79:76:C6:A1:F3:20:7F:44:65:D9:3E:76:11:42` ditambahkan melalui Firebase Management API, kemudian keberadaannya diverifikasi lewat GET. Sertifikat terdahulu dipertahankan. App Check diperbarui mengikuti rekomendasi distribusi eksklusif luar Play: allowUnrecognizedVersion true, minimum MEETS_DEVICE_INTEGRITY, requireLicensed false (default). GET sesudah PATCH mengonfirmasi nilai tersebut; TTL token lama 604800 detik dipertahankan. Validasi token Worker tidak diubah. GET health Worker menghasilkan HTTP 200; tidak ada deployment backend dalam tahap release ini.
+
+Kunci dan properties signing lokal diabaikan Git dengan izin 600, direktori 700. Dua pemanggilan prepare-only menghasilkan fingerprint sama tanpa mengganti kunci. Panduan tunggal berisi langkah instalasi, cadangan signing dan penanganan sertifikat debug yang berbeda.
+
+Belum terverifikasi: pengaitan Play Console, attestation Play Integrity asli di dua HP, pairing/delivery FCM internet nyata, callback iklan pada perangkat, notifikasi/widget/background/Doze dan kompatibilitas semua versi Android. Status health serta konfigurasi API tidak menggantikan uji tersebut. Tidak dipakai token debug untuk mengklaim kelulusan release.

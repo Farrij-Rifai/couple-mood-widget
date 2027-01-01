@@ -1,33 +1,49 @@
 # Couple Mood Widget
 
-Aplikasi Android untuk berbagi mood dengan satu pasangan tanpa akun. Spesifikasi ada di [dokumen proyek](docs/project-docs/index.md).
+Aplikasi Android untuk berbagi mood dengan satu pasangan tanpa akun. Android menyimpan pairing, mood, riwayat dan antrean secara lokal; Cloudflare Worker meneruskan payload terenkripsi melalui FCM HTTP v1. Arsitektur backend tetap menggunakan Firebase Spark dan Cloudflare Workers Free.
 
-## Jalankan build
+**Panduan utama:** [Testing release pada dua HP dan pengaturan Firebase](docs/PANDUAN-TESTING-2-HP-DAN-FIREBASE.md). Panduan ini mencakup sertifikat release, Play Integrity untuk instalasi manual, pairing nyata, kuota, iklan, notifikasi dan widget.
 
-Gunakan JDK 17, Android SDK Platform 37.0 dan Build Tools 36.0.0. Tetapkan `ANDROID_HOME` ke SDK lokal. Wrapper Gradle tersedia di repository.
+**Satu APK untuk dibagikan:** [app-release.apk](app/build/outputs/apk/release/app-release.apk), package `id.couplemood`, versi **1.1.0 (2)**. Folder `build/testing` dan APK `id.couplemood.demo` lama sudah dihentikan. APK debug hasil pengembangan bukan artefak pengujian dua HP ini.
+
+## Build dan pemasangan release
+
+Gunakan JDK 17, Python 3, Android SDK Platform 37 dan Build Tools 36.0.0. `local.properties` menunjuk SDK lokal. `app/google-services.json` sudah sesuai proyek `couple-mood-widget`; URL Worker berasal dari `gradle.properties`.
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
-npm --prefix relay ci --ignore-scripts
+./scripts/siapkan-rilis.command
+```
+
+Script memakai kembali konfigurasi signing yang ada. Jika belum ada, script membuat keystore lokal pada `.local-signing/` yang diabaikan Git, dengan akses direktori 700 dan file 600. **Cadangkan folder tersebut secara pribadi**, termasuk properties; jangan hapus keystore karena diperlukan untuk pembaruan APK berikutnya. Prioritas konfigurasi: environment `COUPLE_SIGNING_*`, `~/.config/couple-mood/signing.properties`, lalu `.local-signing/keystore.properties`.
+
+Release memakai **Play Integrity**. Default script menggunakan unit iklan Google uji agar pengujian aman; ini tidak mengganti provider keamanan. `--production-ads` memakai ID AdMob produksi untuk build distribusi setelah persyaratan AdMob terpenuhi. `--prepare-only` hanya menyiapkan signing dan mencetak fingerprint publik. Tidak ada password atau private key yang dicetak.
+
+Pindahkan APK yang sama ke kedua HP dan pasang manual. Installer USB opsional:
+
+```sh
+./scripts/pasang-testing.command HP_A_SERIAL
+./scripts/pasang-testing.command HP_B_SERIAL
+```
+
+Installer selalu memakai APK release di atas, tanpa membuat salinan. Sertifikat release baru berbeda dari debug; jika Android menolak pembaruan, ikuti penjelasan pencadangan/data di panduan sebelum mencopot aplikasi lama.
+
+## Firebase dan relay yang sudah ada
+
+Worker: `https://couplemood-relay.muh-farrijrifai.workers.dev`; endpoint `/health` dan `/v1/messages`. Kredensial FCM hanya disimpan sebagai Cloudflare Secret `FIREBASE_SERVICE_ACCOUNT_JSON`. Tidak diperlukan Firebase Authentication, Firestore, Realtime Database, Cloud Functions atau Cloud Run.
+
+Build release harus memakai SHA-256 sertifikat yang terdaftar di Firebase dan konfigurasi Play Integrity sesuai saluran distribusi. Untuk APK manual, ikuti [pengaturan sideload dalam panduan](docs/PANDUAN-TESTING-2-HP-DAN-FIREBASE.md#3-firebase-app-check-untuk-apk-manual). SHA-256 APK release sudah didaftarkan dan dibaca ulang melalui API Firebase; kebijakan sideload juga terverifikasi dengan minimum `MEETS_DEVICE_INTEGRITY`. Attestation Play Integrity pada kedua HP dan pengaitan Play Console masih memerlukan validasi perangkat/pemilik proyek. Tidak ada Debug App Check Provider di release dan tidak perlu mengambil token debug lewat ADB.
+
+Pairing yang dipertahankan memakai key privat `cm1.` yang dibuat aplikasi dan disalin dari HP A ke HP B; identitas FID otomatis. Pairing disimpan lokal sehingga tetap aktif setelah aplikasi dibuka ulang. Relay v1 stateless; verifikasi sesi/pasangan dilakukan di perangkat. Detail kontrak ada di [dokumen proyek](docs/project-docs/index.md).
+
+Kuota mood: 2 kiriman per 60 menit sejak mood pertama; timer tetap berjalan saat sisa satu. Satu reward iklan menambah 2 saat kuota habis, maksimal 4 per periode, tanpa penumpukan. Retry ID yang sama tidak memakai kuota lagi. Kuota tersimpan lokal dan mengikuti jam perangkat.
+
+Mood/reaction meminta prioritas FCM tinggi; notifikasi lokal dan pembaruan widget diproses penerima. Android 13+ meminta izin notifikasi setelah pairing. Pengaturan aplikasi menyediakan tautan izin serta pengaturan baterai. WorkManager memulihkan antrean sesuai kondisi Android; Doze, pembatasan OEM dan force-stop dapat memengaruhi penerimaan. Kode prioritas relay lokal perlu sesuai dengan deployment aktif; sesi persiapan release ini tidak melakukan deployment backend.
+
+## Verifikasi pengembangan
+
+```sh
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest
 npm --prefix relay test
 ```
 
-APK debug berada di `app/build/outputs/apk/debug/app-debug.apk`. Tanpa konfigurasi Firebase, buka **Coba mode demo di satu HP** pada layar pairing. Kirim mood, simulasikan mood dan reaction pasangan, lalu cek riwayat serta widget. Semua status dalam mode demo diberi label simulasi. Mode demo hanya disediakan pada build debug.
-
-Pada emulator yang sudah selesai boot, jalankan `./gradlew :app:connectedDebugAndroidTest` untuk tes instrumentasi. [Hasil verifikasi lokal dan batasannya](docs/project-docs/development/testing.md#verifikasi-implementasi-v1) dicatat terpisah; kompilasi APK uji tidak berarti tes UI sudah dijalankan.
-
-## Hubungkan Firebase dan relay
-
-1. Daftarkan aplikasi Android `id.couplemood` dalam proyek Firebase. Letakkan konfigurasi hasil unduhan di `app/google-services.json`. File ini diabaikan oleh Git.
-2. Pastikan Firebase Cloud Messaging API aktif. Daftarkan aplikasi di Firebase App Check. Build debug menggunakan debug provider: daftarkan debug token dari Logcat masing-masing HP pada **App Check → aplikasi → Manage debug tokens**. Build rilis menggunakan Play Integrity dan memerlukan konfigurasi sertifikat SHA-256 serta distribusi yang memenuhi kebijakan integritas.
-3. Gunakan **Firebase Spark + Cloudflare Workers Free** sesuai [panduan relay](relay/README.md). `npm --prefix relay run configure:worker` mengambil identitas proyek dari file Firebase. Deploy Worker, lalu simpan kredensial service account FCM di Cloudflare Secret. Firebase tetap Spark dan Cloudflare tetap Free; kapasitas mengikuti kuota layanan.
-4. Build dengan `./gradlew :app:assembleDebug -PrelayUrl=https://alamat-relay`. Pasang APK yang sama pada kedua HP, daftarkan token debug masing-masing HP, lalu keluar dari mode demo sebelum pairing. Perangkat harus dapat mendaftar ke FCM dan lulus App Check. Token debug bersifat rahasia; jangan masukkan ke kode, Git atau APK.
-5. Untuk rilis, tetapkan variabel lingkungan `COUPLE_SIGNING_STORE_FILE`, `COUPLE_SIGNING_STORE_PASSWORD`, `COUPLE_SIGNING_KEY_ALIAS` dan `COUPLE_SIGNING_KEY_PASSWORD` melalui lingkungan lokal atau secret CI. Path keystore boleh absolut atau relatif terhadap root proyek. Lalu jalankan `./gradlew :app:bundleRelease -PrelayUrl=https://alamat-relay`. Build rilis menolak Firebase, relay HTTPS atau signing yang belum lengkap. Kunci dan kata sandi signing tidak disertakan.
-
-ID AdMob produksi diambil dari [ID-Admob.md](docs/ID-Admob.md). Build debug menggunakan unit iklan uji. Banner hanya dimuat pada halaman riwayat setelah alur persetujuan UMP mengizinkan permintaan. Rewarded dan Native belum diaktifkan.
-
-`app/google-services.json` sudah tersedia dan cocok dengan aplikasi. Relay aktif di `https://couplemood-relay.muh-farrijrifai.workers.dev` dan secret FCM sudah tersimpan di Cloudflare. Firebase App Check API sudah aktif. Uji App Check valid → Worker → OAuth → FCM berhasil mengembalikan 410 untuk FID fiktif yang tidak terdaftar; ini belum membuktikan delivery ke HP. APK debug yang tersedia sudah memakai konfigurasi tersebut dan tidak perlu dibangun ulang karena aktivasi API. Debug token tiap HP masih perlu didaftarkan sebelum pairing; signing rilis, Doze dan Play Integrity belum diverifikasi.
-
-Untuk mengambil token debug, pasang APK, buka aplikasi dengan internet aktif dan mulai alur pairing. Pada komputer yang terhubung ke HP melalui ADB, jalankan `adb logcat -s DebugAppCheckProvider`, lalu salin token ke **Firebase Console → App Check → aplikasi Android → Manage debug tokens → Add debug token**. Ulangi pada HP satunya, lalu buka ulang aplikasi. Jangan membagikan token tersebut secara publik.
-
-Sampel CPU Worker setelah perbaikan transport adalah 11, 2, 4 dan 2 ms, semuanya selesai tanpa exception. Satu sampel melewati batas nominal Free 10 ms; ketahanan cold request dan beban nyata masih perlu dipantau. Lihat [hasil pengujian](docs/project-docs/development/testing.md#aktivasi-app-check-dan-verifikasi-live).
+Script release menjalankan `assembleRelease`, `lintRelease` dan tes unit domain pada task `testDebugUnitTest` yang tersedia di konfigurasi AGP ini. Tes unit tidak membuktikan delivery FCM atau attestation perangkat. [Hasil dan batas pengujian](docs/project-docs/development/testing.md) mencatat verifikasi lokal serta pemeriksaan yang masih memerlukan dua HP.

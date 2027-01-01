@@ -2,6 +2,8 @@ package id.couplemood
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.*
 import androidx.glance.*
@@ -19,8 +21,12 @@ open class MoodWidget(private val wide: Boolean = false) : GlanceAppWidget() {
         SizeMode.Responsive(setOf(DpSize(110.dp, 110.dp), DpSize(250.dp, 55.dp)))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = withContext(Dispatchers.IO) { Repository.get(context).widgetState() }
-        provideContent { WidgetContent(state, wide || LocalSize.current.height < 100.dp) }
+        val repo = Repository.get(context)
+        withContext(Dispatchers.IO) { repo.widgetState() }
+        provideContent {
+            val state by repo.ui.collectAsState()
+            WidgetContent(state, wide || LocalSize.current.height < 100.dp)
+        }
     }
 
     suspend fun updateAllWidgets(context: Context) {
@@ -46,7 +52,7 @@ private fun WidgetContent(state: UiState, wide: Boolean) {
     val time = state.latest?.let { displayTime(it.at) } ?: "Ketuk untuk membuka"
     val modifier =
         GlanceModifier.fillMaxSize()
-            .background(Color(0xFF20232A))
+            .background(Color.Black.copy(alpha = 0.86f))
             .cornerRadius(26.dp)
             .clickable(actionStartActivity<MainActivity>())
             .padding(14.dp)
