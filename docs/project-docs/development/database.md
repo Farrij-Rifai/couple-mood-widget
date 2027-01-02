@@ -50,3 +50,8 @@ Snapshot keadaan domain disimpan sebagai satu baris Room terenkripsi Android Key
 Snapshot juga menyimpan sisa kuota dasar/bonus, waktu akhir periode dan penanda reward sudah diklaim. Pembuatan mood, outbox dan pengurangan kuota disimpan bersama. Putus pairing dan hapus riwayat tidak menghapus kuota. Klaim reward mengikat waktu akhir periode; callback duplikat atau dari periode yang sudah berakhir diabaikan. Kuota lama yang belum tercatat dimulai saat mood pertama setelah pembaruan dibuat.
 
 Hitung batas 100 karakter dengan Unicode code point. Tolak baris baru. Usia antrean 24 jam dihitung sejak percobaan manual terakhir, sementara ID, isi dan nomor urut pesan tetap. Riwayat dibersihkan berdasarkan waktu kiriman, dengan waktu masa depan dibatasi ke waktu penerimaan lokal untuk perhitungan masa simpan. Penghapusan manual riwayat tidak menghapus deduplikasi dan nomor urut widget.
+
+Pada versi 1.1.1, snapshot menyertakan `pairInbox` untuk paket sesi yang tiba mendahului konfirmasi pairing. Buffer ini hanya menerima paket host undangan yang diverifikasi, maksimal 32 paket dan 24 jam, serta tetap berada dalam snapshot terenkripsi yang sama. Konfirmasi valid memproses lalu menghapus buffer; undangan baru, pembatalan dan putus pasangan juga menghapusnya. Tidak ada perubahan schema Room maupun kontrak pesan relay.
+
+
+Versi 1.1.4 menyimpan `moodQuota.periodMillis=1800000`. Snapshot lama tanpa field ini dianggap memakai periode 3600000 ms; deadline dinormalisasi dari waktu awal kiriman menjadi 30 menit. Sisa dasar/bonus serta status reward dipertahankan sampai deadline baru; bila terlewati, aturan reset normal berlaku. Tidak ada perubahan schema Room.

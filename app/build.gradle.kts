@@ -58,8 +58,8 @@ android {
         minSdk = 26
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 6
+        versionName = "1.1.4"
         buildConfigField("String", "RELAY", "\"$relay\"")
     }
     buildFeatures {

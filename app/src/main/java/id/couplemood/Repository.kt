@@ -37,6 +37,8 @@ data class UiState(
     val error: String = "",
     val notificationPermissionAsked: Boolean = false,
     val quota: MoodQuota = MoodQuota(),
+    val registering: Boolean = false,
+    val registrationError: String = "",
 )
 
 class MoodApplication : Application() {
@@ -56,6 +58,8 @@ class Repository private constructor(private val context: Context) {
     private var prefs: androidx.datastore.preferences.core.Preferences = emptyPreferences()
     private val initialized = CompletableDeferred<Unit>()
     private val mutex = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var registering = false
+    @Volatile private var registrationError = ""
     val ui = MutableStateFlow(UiState())
     val configured
         get() =
@@ -85,7 +89,6 @@ class Repository private constructor(private val context: Context) {
         if (FirebaseApp.getApps(context).isNotEmpty()) {
             FirebaseAppCheck.getInstance()
                 .installAppCheckProviderFactory(AppCheckProvider.factory())
-            FirebaseMessaging.getInstance().register()
         }
         WorkManager.getInstance(context)
             .enqueueUniquePeriodicWork(
@@ -105,6 +108,39 @@ class Repository private constructor(private val context: Context) {
                 initialized.completeExceptionally(e)
                 ui.value =
                     UiState(error = "Data lokal gagal dimuat. Tutup lalu buka kembali aplikasi.")
+            }
+        }
+        registerDevice()
+    }
+
+    fun registerDevice() {
+        scope.launch {
+            initialized.await()
+            mutex.lock()
+            try {
+                if (registering || !configured) return@launch
+                registering = true
+                registrationError = ""
+                refresh()
+            } finally {
+                mutex.unlock()
+            }
+            try {
+                // register() requires the FID metadata flag in AndroidManifest.xml.
+                // A successful call invokes onRegistered(), including for an existing FID.
+                withTimeout(45_000) { FirebaseMessaging.getInstance().register().await() }
+            } catch (e: Exception) {
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                registrationError =
+                    "Pendaftaran perangkat ke Firebase belum berhasil. Periksa internet dan Google Play services, lalu coba lagi."
+            } finally {
+                mutex.lock()
+                try {
+                    registering = false
+                    refresh()
+                } finally {
+                    mutex.unlock()
+                }
             }
         }
     }
@@ -132,6 +168,8 @@ class Repository private constructor(private val context: Context) {
                 error,
                 prefs[booleanPreferencesKey("notificationPermissionAsked")] ?: false,
                 e.moodQuota(),
+                registering,
+                registrationError,
             )
     }
 
@@ -143,8 +181,9 @@ class Repository private constructor(private val context: Context) {
                 block()
                 if (demo) pumpDemo()
                 refresh()
-                MoodWidget().updateAllWidgets(context)
+                // Sending must not wait for launcher/Glance rendering to succeed.
                 schedule()
+                scheduleWidgetUpdate(false)
             } catch (e: Exception) {
                 refresh(e.message ?: "Operasi gagal. Coba lagi.")
             } finally {
@@ -263,18 +302,24 @@ class Repository private constructor(private val context: Context) {
 
     suspend fun address(fid: String) {
         initialized.await()
-        real.address(fid)
-        refresh()
-        schedule()
+        mutex.lock()
+        try {
+            real.address(fid)
+            registrationError = ""
+            refresh()
+            schedule()
+        } finally {
+            mutex.unlock()
+        }
     }
 
     suspend fun incoming(payload: String, expedited: Boolean = false) {
         initialized.await()
         val event = real.receive(payload)
-        scheduleWidgetUpdate(expedited)
         if (event != null) notify(event)
         refresh()
         schedule()
+        scheduleWidgetUpdate(expedited)
     }
 
     private fun scheduleWidgetUpdate(expedited: Boolean) {
@@ -346,14 +391,14 @@ class Repository private constructor(private val context: Context) {
     private suspend fun drainPending(): Boolean {
         if (!configured) return false
         if ((prefs[longPreferencesKey("nextSend")] ?: 0) > System.currentTimeMillis()) return true
-        for (q in real.pending()) {
-            if (real.pending().none { it.id == q.id }) continue
+        for (pending in real.pending()) {
             val proof =
                 try {
                     FirebaseAppCheck.getInstance().getAppCheckToken(false).await().token
                 } catch (_: Exception) {
                     return true
                 }
+            val q = real.pending().firstOrNull { it.id == pending.id } ?: continue
             val conn =
                 URL(BuildConfig.RELAY + "/v1/messages").openConnection() as HttpsURLConnection
             try {

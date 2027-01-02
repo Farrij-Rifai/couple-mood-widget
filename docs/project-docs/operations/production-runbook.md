@@ -6,7 +6,7 @@ Persiapan rilis dan diagnosis masalah operasional MVP.
 
 ## Important
 
-APK release 1.1.0 (2) sudah disiapkan untuk pengujian dua HP; gunakan [panduan utama](../../PANDUAN-TESTING-2-HP-DAN-FIREBASE.md). Sertifikat Firebase dan kebijakan sideload sudah diverifikasi melalui API. Delivery HP, attestation perangkat dan prosedur rollback belum diuji.
+APK release 1.1.4 (6), ID AdMob produksi, sudah disiapkan untuk pengujian dua HP; gunakan [panduan utama](../../PANDUAN-TESTING-2-HP-DAN-FIREBASE.md). Sertifikat Firebase dan kebijakan sideload sudah diverifikasi melalui API. Delivery HP, attestation perangkat dan prosedur rollback belum diuji.
 
 ## Table of Contents
 

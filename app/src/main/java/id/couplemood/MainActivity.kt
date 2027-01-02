@@ -37,8 +37,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.gms.ads.*
-import com.google.android.ump.ConsentRequestParameters
-import com.google.android.ump.UserMessagingPlatform
 import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
@@ -74,6 +72,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MoodApp(repo: Repository) {
     val state by repo.ui.collectAsState()
+    val adsConsent = rememberAdsConsent()
     var page by remember { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
     LaunchedEffect(page) { listState.scrollToItem(0) }
@@ -221,11 +220,12 @@ private fun MoodApp(repo: Repository) {
                                     )
                                 } else
                                     Text(
-                                        "2 kiriman per jam sejak kiriman pertama.",
+                                        "2 kiriman per 30 menit sejak kiriman pertama.",
                                         color = Muted,
                                         fontSize = 13.sp,
                                     )
-                                if (quota.canWatchAd) RewardedMoodButton(quota.resetAt, repo)
+                                if (quota.canWatchAd)
+                                    RewardedMoodButton(quota.resetAt, repo, adsConsent)
                                 if (quota.rewardClaimed)
                                     Text(
                                         "Hadiah iklan periode ini sudah diterima. Maksimal 4 mood per periode.",
@@ -367,7 +367,7 @@ private fun MoodApp(repo: Repository) {
                             repo,
                         )
                     }
-                    item { HistoryBanner() }
+                    item { HistoryBanner(adsConsent) }
                 }
                 else -> {
                     item { InfoCard("Hubungan kalian", state.status) }
@@ -386,7 +386,7 @@ private fun MoodApp(repo: Repository) {
                             }
                         }
                     }
-                    item { PrivacyOptions() }
+                    item { PrivacyOptions(adsConsent) }
                     item {
                         Panel {
                             Text("Pembaruan di latar belakang", fontWeight = FontWeight.SemiBold)
@@ -641,6 +641,22 @@ private fun PairingCard(state: UiState, repo: Repository) {
             lineHeight = 22.sp,
         )
         Text(state.status, color = Gold)
+        if (!state.ready && repo.configured) {
+            Text(
+                when {
+                    state.registrationError.isNotBlank() -> state.registrationError
+                    state.registering -> "Mendaftarkan perangkat ke Firebase…"
+                    else -> "Menunggu identitas perangkat dari Firebase."
+                },
+                color = Muted,
+                fontSize = 13.sp,
+            )
+            TextButton(onClick = { repo.registerDevice() }, enabled = !state.registering) {
+                Text(
+                    if (state.registering) "Sedang mendaftar…" else "Coba daftarkan perangkat lagi"
+                )
+            }
+        }
         if (state.invitation.isNotBlank()) {
             Text("Key siap dibagikan · berlaku 24 jam", fontSize = 12.sp, color = Muted)
             Button(
@@ -812,62 +828,81 @@ private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -
 }
 
 @Composable
-private fun HistoryBanner() {
-    val context = LocalContext.current
+private fun HistoryBanner(consent: AdsConsentState) {
     val activity = LocalActivity.current
     var view by remember { mutableStateOf<AdView?>(null) }
-    var visible by remember { mutableStateOf(true) }
-    var permitted by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (activity != null) {
-            val consent = UserMessagingPlatform.getConsentInformation(context)
-            consent.requestConsentInfoUpdate(
-                activity,
-                ConsentRequestParameters.Builder().build(),
-                {
-                    UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) {
-                        permitted = consent.canRequestAds()
-                    }
-                },
-                { permitted = consent.canRequestAds() },
+    var error by remember { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!consent.canRequestAds) {
+            Text(
+                if (consent.busy) "Menyiapkan persetujuan iklan…" else consent.error,
+                color = Muted,
+                fontSize = 12.sp,
             )
-        }
-    }
-    DisposableEffect(Unit) { onDispose { view?.destroy() } }
-    if (visible && permitted)
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!consent.busy)
+                TextButton(onClick = { consent.gather() }) { Text("Coba siapkan iklan lagi") }
+        } else if (activity != null) {
             Text("IKLAN", fontSize = 9.sp, color = Muted, letterSpacing = 2.sp)
-            AndroidView(
-                factory = { ctx ->
-                    AdView(ctx).apply {
-                        adUnitId = BuildConfig.BANNER
-                        setAdSize(AdSize.BANNER)
-                        adListener =
-                            object : AdListener() {
-                                override fun onAdFailedToLoad(error: LoadAdError) {
-                                    visible = false
+            key(attempt) {
+                AndroidView(
+                    factory = { ctx ->
+                        AdView(ctx).apply {
+                            val banner = this
+                            adUnitId = BuildConfig.BANNER
+                            setAdSize(AdSize.BANNER)
+                            adListener =
+                                object : AdListener() {
+                                    override fun onAdLoaded() {
+                                        if (view === banner) error = ""
+                                    }
+
+                                    override fun onAdFailedToLoad(failure: LoadAdError) {
+                                        if (view === banner) error = adFailureText(failure)
+                                    }
+                                }
+                            view = banner
+                            MobileAds.initialize(ctx.applicationContext) {
+                                activity.runOnUiThread {
+                                    if (
+                                        view === banner &&
+                                            !activity.isDestroyed &&
+                                            !activity.isFinishing &&
+                                            consent.canRequestAds
+                                    )
+                                        banner.loadAd(AdRequest.Builder().build())
                                 }
                             }
-                        view = this
-                        MobileAds.initialize(context) {}
-                        loadAd(AdRequest.Builder().build())
+                        }
+                    },
+                    onRelease = { banner ->
+                        if (view === banner) view = null
+                        banner.destroy()
+                    },
+                    modifier = Modifier.width(320.dp).height(50.dp),
+                )
+            }
+            if (error.isNotEmpty()) {
+                Text(error, color = Muted, fontSize = 12.sp)
+                TextButton(
+                    onClick = {
+                        error = ""
+                        attempt++
                     }
-                },
-                modifier = Modifier.width(320.dp).height(50.dp),
-            )
+                ) {
+                    Text("Coba muat iklan lagi")
+                }
+            }
         }
+    }
 }
 
 @Composable
-private fun PrivacyOptions() {
-    val activity = LocalActivity.current ?: return
-    val consent = UserMessagingPlatform.getConsentInformation(activity)
-    if (
-        consent.privacyOptionsRequirementStatus ==
-            com.google.android.ump.ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
-    ) {
+private fun PrivacyOptions(consent: AdsConsentState) {
+    if (consent.privacyOptionsRequired) {
         TextButton(
-            onClick = { UserMessagingPlatform.showPrivacyOptionsForm(activity) {} },
+            onClick = { consent.showPrivacyOptions() },
+            enabled = !consent.busy,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Pilihan privasi iklan")

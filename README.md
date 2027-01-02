@@ -4,19 +4,19 @@ Aplikasi Android untuk berbagi mood dengan satu pasangan tanpa akun. Android men
 
 **Panduan utama:** [Testing release pada dua HP dan pengaturan Firebase](docs/PANDUAN-TESTING-2-HP-DAN-FIREBASE.md). Panduan ini mencakup sertifikat release, Play Integrity untuk instalasi manual, pairing nyata, kuota, iklan, notifikasi dan widget.
 
-**Satu APK untuk dibagikan:** [app-release.apk](app/build/outputs/apk/release/app-release.apk), package `id.couplemood`, versi **1.1.0 (2)**. Folder `build/testing` dan APK `id.couplemood.demo` lama sudah dihentikan. APK debug hasil pengembangan bukan artefak pengujian dua HP ini.
+**Satu APK untuk dibagikan:** [app-release.apk](app/build/outputs/apk/release/app-release.apk), package `id.couplemood`, versi **1.1.4 (6)**, dengan ID AdMob produksi. Folder `build/testing` dan APK `id.couplemood.demo` lama sudah dihentikan. APK debug hasil pengembangan bukan artefak pengujian dua HP ini.
 
 ## Build dan pemasangan release
 
 Gunakan JDK 17, Python 3, Android SDK Platform 37 dan Build Tools 36.0.0. `local.properties` menunjuk SDK lokal. `app/google-services.json` sudah sesuai proyek `couple-mood-widget`; URL Worker berasal dari `gradle.properties`.
 
 ```sh
-./scripts/siapkan-rilis.command
+./scripts/siapkan-rilis.command --production-ads
 ```
 
 Script memakai kembali konfigurasi signing yang ada. Jika belum ada, script membuat keystore lokal pada `.local-signing/` yang diabaikan Git, dengan akses direktori 700 dan file 600. **Cadangkan folder tersebut secara pribadi**, termasuk properties; jangan hapus keystore karena diperlukan untuk pembaruan APK berikutnya. Prioritas konfigurasi: environment `COUPLE_SIGNING_*`, `~/.config/couple-mood/signing.properties`, lalu `.local-signing/keystore.properties`.
 
-Release memakai **Play Integrity**. Default script menggunakan unit iklan Google uji agar pengujian aman; ini tidak mengganti provider keamanan. `--production-ads` memakai ID AdMob produksi untuk build distribusi setelah persyaratan AdMob terpenuhi. `--prepare-only` hanya menyiapkan signing dan mencetak fingerprint publik. Tidak ada password atau private key yang dicetak.
+Release memakai **Play Integrity**. APK 1.1.4 saat ini dibangun dengan `--production-ads` dan memakai ID AdMob produksi. Script tanpa flag tersebut tetap menghasilkan unit iklan Google uji untuk pengujian; pilihan iklan tidak mengganti provider keamanan. `--prepare-only` hanya menyiapkan signing dan mencetak fingerprint publik. Tidak ada password atau private key yang dicetak.
 
 Pindahkan APK yang sama ke kedua HP dan pasang manual. Installer USB opsional:
 
@@ -35,7 +35,7 @@ Build release harus memakai SHA-256 sertifikat yang terdaftar di Firebase dan ko
 
 Pairing yang dipertahankan memakai key privat `cm1.` yang dibuat aplikasi dan disalin dari HP A ke HP B; identitas FID otomatis. Pairing disimpan lokal sehingga tetap aktif setelah aplikasi dibuka ulang. Relay v1 stateless; verifikasi sesi/pasangan dilakukan di perangkat. Detail kontrak ada di [dokumen proyek](docs/project-docs/index.md).
 
-Kuota mood: 2 kiriman per 60 menit sejak mood pertama; timer tetap berjalan saat sisa satu. Satu reward iklan menambah 2 saat kuota habis, maksimal 4 per periode, tanpa penumpukan. Retry ID yang sama tidak memakai kuota lagi. Kuota tersimpan lokal dan mengikuti jam perangkat.
+Kuota mood: 2 kiriman per 30 menit sejak mood pertama; timer tetap berjalan saat sisa satu. Satu reward iklan menambah 2 saat kuota habis, maksimal 4 per periode, tanpa penumpukan. Retry ID yang sama tidak memakai kuota lagi. Kuota tersimpan lokal dan mengikuti jam perangkat. Periode 60 menit dari APK lama disesuaikan ke 30 menit sejak kiriman pertama tanpa menghapus data. Widget tetap hitam dengan opacity 80%.
 
 Mood/reaction meminta prioritas FCM tinggi; notifikasi lokal dan pembaruan widget diproses penerima. Android 13+ meminta izin notifikasi setelah pairing. Pengaturan aplikasi menyediakan tautan izin serta pengaturan baterai. WorkManager memulihkan antrean sesuai kondisi Android; Doze, pembatasan OEM dan force-stop dapat memengaruhi penerimaan. Kode prioritas relay lokal perlu sesuai dengan deployment aktif; sesi persiapan release ini tidak melakukan deployment backend.
 
@@ -47,3 +47,6 @@ npm --prefix relay test
 ```
 
 Script release menjalankan `assembleRelease`, `lintRelease` dan tes unit domain pada task `testDebugUnitTest` yang tersedia di konfigurasi AGP ini. Tes unit tidak membuktikan delivery FCM atau attestation perangkat. [Hasil dan batas pengujian](docs/project-docs/development/testing.md) mencatat verifikasi lokal serta pemeriksaan yang masih memerlukan dua HP.
+
+
+Iklan produksi versi 1.1.4: banner berada di bagian bawah tab Riwayat, rewarded muncul saat dua kuota dasar habis dan reward periode itu belum dipakai. Consent UMP diperiksa sekali per Activity dan dibagikan antarformat. Jika iklan gagal, aplikasi menampilkan kode dan tombol coba lagi; rincian SDK tersedia pada Logcat `CoupleMoodAds`. Ketersediaan produksi memerlukan akun/aplikasi AdMob yang memenuhi persyaratan penayangan. Lihat bagian 13 pada panduan utama.

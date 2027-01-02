@@ -1,8 +1,8 @@
 package id.couplemood
 
-const val MOOD_QUOTA_HOUR = 60 * 60 * 1000L
+const val MOOD_QUOTA_PERIOD_MILLIS = 30 * 60 * 1000L
 
-/** One hour starts with the first mood; unused allowance never accumulates. */
+/** A 30-minute period starts with the first mood; unused allowance never accumulates. */
 data class MoodQuota(
     val baseRemaining: Int = 2,
     val bonusRemaining: Int = 0,

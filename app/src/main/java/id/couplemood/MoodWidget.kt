@@ -52,7 +52,7 @@ private fun WidgetContent(state: UiState, wide: Boolean) {
     val time = state.latest?.let { displayTime(it.at) } ?: "Ketuk untuk membuka"
     val modifier =
         GlanceModifier.fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.86f))
+            .background(Color.Black.copy(alpha = 0.80f))
             .cornerRadius(26.dp)
             .clickable(actionStartActivity<MainActivity>())
             .padding(14.dp)

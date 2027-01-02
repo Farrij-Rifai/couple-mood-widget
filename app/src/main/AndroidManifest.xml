@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application android:name=".MoodApplication" android:label="Couple Mood" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false" android:theme="@style/AppTheme" android:icon="@drawable/ic_mood" android:supportsRtl="true">
+        <meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true"/>
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${adsId}"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

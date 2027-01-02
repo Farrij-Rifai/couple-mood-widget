@@ -284,6 +284,197 @@ class EngineTest {
         assertTrue(a.pending().isEmpty())
     }
 
+    @Test
+    fun moodBeforePairingConfirmationSurvivesRestartAndIsNotDuplicated() {
+        val a = engine("host-address")
+        val store = MemorySnapshot()
+        val b = Engine(store, { now }).also { it.address("peer-address") }
+        b.join(a.invite())
+        transfer(b, a)
+        val confirmation = a.pending().single()
+        a.mood("01", "Pesan pertama")
+        val mood = a.pending().first { it.kind == "mood" }
+        assertNull(b.receive(mood.payload))
+        assertNull(b.receive(mood.payload))
+        assertTrue(b.history().isEmpty())
+        val restarted = Engine(store, { now })
+        assertEquals("mood", restarted.receive(confirmation.payload)?.kind)
+        assertTrue(restarted.connected())
+        assertEquals("Pesan pertama", restarted.history().single().note)
+        assertEquals("01", restarted.latest()!!.mood)
+        assertNull(restarted.receive(mood.payload))
+        assertEquals(1, restarted.history().size)
+    }
+
+    @Test
+    fun reorderedMoodsBeforeConfirmationKeepNewestWidget() {
+        val a = engine("host-address")
+        val b = engine("peer-address")
+        b.join(a.invite())
+        transfer(b, a)
+        val confirmation = a.pending().single()
+        a.mood("01", "pertama")
+        now += 1001
+        a.mood("02", "kedua")
+        a.pending().filter { it.kind == "mood" }.reversed().forEach { b.receive(it.payload) }
+        b.receive(confirmation.payload)
+        assertEquals(2, b.history().size)
+        assertEquals("02", b.latest()!!.mood)
+    }
+
+    @Test
+    fun disconnectBeforeConfirmationCannotLeaveTheJoinerConnected() {
+        val a = engine("host-address")
+        val b = engine("peer-address")
+        b.join(a.invite())
+        transfer(b, a)
+        val confirmation = a.pending().single()
+        a.disconnect(false)
+        b.receive(a.pending().single().payload)
+        b.receive(confirmation.payload)
+        assertFalse(b.connected())
+        assertNull(b.latest())
+    }
+
+    @Test
+    fun canceledJoinDiscardsMoodReceivedBeforeConfirmation() {
+        val a = engine("host-address")
+        val b = engine("peer-address")
+        b.join(a.invite())
+        transfer(b, a)
+        val confirmation = a.pending().single()
+        a.mood("01", "")
+        b.receive(a.pending().first { it.kind == "mood" }.payload)
+        b.disconnect(false)
+        b.receive(confirmation.payload)
+        assertFalse(b.connected())
+        assertTrue(b.history().isEmpty())
+        assertNull(b.latest())
+    }
+
+    @Test
+    fun olderMoodDoesNotReplaceTheNewestNotification() {
+        val (a, b) = pair()
+        a.mood("01", "older")
+        now += 1001
+        a.mood("02", "newer")
+        val packets = a.pending()
+        assertNotNull(b.receive(packets[1].payload))
+        assertNull(b.receive(packets[0].payload))
+        assertEquals(2, b.history().size)
+        assertEquals("02", b.latest()!!.mood)
+    }
+
+    @Test
+    fun addressChangeBeforeConfirmationUpdatesThePairedDestination() {
+        val a = engine("host-address")
+        val b = engine("peer-address")
+        b.join(a.invite())
+        transfer(b, a)
+        val confirmation = a.pending().single()
+        a.address("new-host-address")
+        b.receive(a.pending().first { it.kind == "address" }.payload)
+        b.receive(confirmation.payload)
+        b.mood("01", "balasan")
+        assertEquals("new-host-address", b.pending().single().fid)
+    }
+
+    @Test
+    fun bufferedMoodExpiresAndIsRemovedFromStorage() {
+        val a = engine("host-address")
+        val store = MemorySnapshot()
+        val b = Engine(store, { now }).also { it.address("peer-address") }
+        b.join(a.invite())
+        transfer(b, a)
+        val confirmation = a.pending().single()
+        a.mood("01", "")
+        val payload = a.pending().first { it.kind == "mood" }.payload
+        b.receive(payload)
+        assertTrue(store.read().contains(payload))
+        now += DAY
+        b.clean()
+        assertFalse(store.read().contains(payload))
+        assertNull(b.receive(confirmation.payload))
+        assertTrue(b.connected())
+        assertTrue(b.history().isEmpty())
+    }
+
+    @Test
+    fun quotaResetsAtExactlyThirtyMinutesNotOneHour() {
+        val (a, _) = pair()
+        val first = now
+        exhaustBase(a)
+        assertEquals(first + 30 * 60 * 1000L, a.moodQuota().resetAt)
+        now = first + 30 * 60 * 1000L - 1
+        assertEquals(0, a.moodQuota().remaining)
+        now++
+        assertEquals(2, a.moodQuota().remaining)
+        a.mood("03", "periode baru")
+        assertEquals(now + 30 * 60 * 1000L, a.moodQuota().resetAt)
+    }
+
+    @Test
+    fun legacyHourQuotaMigratesFromOriginalFirstSendAndPreservesBonus() {
+        val store = MemorySnapshot()
+        val first = now
+        store.write(
+            obj(
+                    "moodQuota" to
+                        obj(
+                            "base" to 0,
+                            "bonus" to 1,
+                            "resetAt" to first + 60 * 60 * 1000L,
+                            "rewardClaimed" to true,
+                        )
+                )
+                .toString()
+        )
+        now += 20 * 60 * 1000L
+        val a = Engine(store, { now })
+        assertEquals(first + 30 * 60 * 1000L, a.moodQuota().resetAt)
+        assertEquals(1, a.moodQuota().remaining)
+        assertTrue(a.moodQuota().rewardClaimed)
+        a.clean()
+        assertEquals(a.moodQuota(), Engine(store, { now }).moodQuota())
+        now = first + 30 * 60 * 1000L
+        assertEquals(MoodQuota(), a.moodQuota())
+    }
+
+    @Test
+    fun legacyQuotaOlderThanThirtyMinutesIsImmediatelyAvailable() {
+        val store = MemorySnapshot()
+        store.write(
+            obj(
+                    "moodQuota" to
+                        obj(
+                            "base" to 0,
+                            "bonus" to 0,
+                            "resetAt" to now + 20 * 60 * 1000L,
+                            "rewardClaimed" to true,
+                        )
+                )
+                .toString()
+        )
+        assertEquals(MoodQuota(), Engine(store, { now }).moodQuota())
+    }
+
+    @Test
+    fun thirtyMinuteDurationIsPersistedWithoutShorteningAgainAfterRestart() {
+        val store = MemorySnapshot()
+        val a = Engine(store, { now }).also { it.address("host-address") }
+        val b = engine("peer-address")
+        b.join(a.invite())
+        transfer(b, a)
+        transfer(a, b)
+        a.mood("01", "")
+        val expected = now + 30 * 60 * 1000L
+        now += 10 * 60 * 1000L
+        val restored = Engine(store, { now })
+        assertEquals(expected, restored.moodQuota().resetAt)
+        restored.mood("02", "")
+        assertEquals(expected, Engine(store, { now }).moodQuota().resetAt)
+    }
+
     private fun exhaustBase(a: Engine) {
         a.mood("01", "")
         now += 1001
@@ -298,14 +489,14 @@ class EngineTest {
         val first = now
         a.mood("01", "")
         assertEquals(1, a.moodQuota().remaining)
-        assertEquals(first + MOOD_QUOTA_HOUR, a.moodQuota().resetAt)
-        now = first + MOOD_QUOTA_HOUR - 1
+        assertEquals(first + MOOD_QUOTA_PERIOD_MILLIS, a.moodQuota().resetAt)
+        now = first + MOOD_QUOTA_PERIOD_MILLIS - 1
         assertEquals(1, a.moodQuota().remaining)
         now++
         assertEquals(MoodQuota(), a.moodQuota())
         a.mood("02", "")
         assertEquals(1, a.moodQuota().remaining)
-        assertEquals(now + MOOD_QUOTA_HOUR, a.moodQuota().resetAt)
+        assertEquals(now + MOOD_QUOTA_PERIOD_MILLIS, a.moodQuota().resetAt)
     }
 
     @Test
@@ -313,17 +504,17 @@ class EngineTest {
         val (a, _) = pair()
         val first = now
         a.mood("01", "")
-        now += MOOD_QUOTA_HOUR / 2
+        now += MOOD_QUOTA_PERIOD_MILLIS / 2
         a.mood("02", "")
         now += 1001
-        assertEquals(first + MOOD_QUOTA_HOUR, a.moodQuota().resetAt)
+        assertEquals(first + MOOD_QUOTA_PERIOD_MILLIS, a.moodQuota().resetAt)
         assertThrows(IllegalArgumentException::class.java) { a.mood("03", "") }
         assertEquals(2, a.history().size)
         assertTrue(a.moodQuota().canWatchAd)
     }
 
     @Test
-    fun rewardAddsExactlyTwoOncePerHourAndCannotStack() {
+    fun rewardAddsExactlyTwoOncePerPeriodAndCannotStack() {
         val (a, _) = pair()
         assertFalse(a.grantMoodReward(0))
         a.mood("01", "")
@@ -347,7 +538,7 @@ class EngineTest {
     }
 
     @Test
-    fun expiredBonusDoesNotCarryOverAndOldAdCallbackCannotRewardNewHour() {
+    fun expiredBonusDoesNotCarryOverAndOldAdCallbackCannotRewardNewPeriod() {
         val (a, _) = pair()
         exhaustBase(a)
         val oldPeriod = a.moodQuota().resetAt
@@ -404,7 +595,7 @@ class EngineTest {
         a.mood("01", "")
         assertThrows(IllegalArgumentException::class.java) { a.mood("02", "") }
         assertEquals(1, a.moodQuota().remaining)
-        now -= MOOD_QUOTA_HOUR
+        now -= MOOD_QUOTA_PERIOD_MILLIS
         assertEquals(1, a.moodQuota().remaining)
     }
 }

@@ -96,10 +96,14 @@ class Engine(
 
     private fun quota(s: JSONObject): MoodQuota {
         val q = s.optJSONObject("moodQuota") ?: return MoodQuota()
+        val oldReset = q.getLong("resetAt")
+        // Snapshots before 1.1.4 stored a 60-minute deadline without a duration field.
+        val oldDuration = q.optLong("periodMillis", 60 * 60 * 1000L)
+        val resetAt = if (oldReset > 0) oldReset - oldDuration + MOOD_QUOTA_PERIOD_MILLIS else 0L
         return MoodQuota(
                 q.getInt("base"),
                 q.getInt("bonus"),
-                q.getLong("resetAt"),
+                resetAt,
                 q.getBoolean("rewardClaimed"),
             )
             .at(clock())
@@ -112,6 +116,7 @@ class Engine(
                 "base" to q.baseRemaining,
                 "bonus" to q.bonusRemaining,
                 "resetAt" to q.resetAt,
+                "periodMillis" to MOOD_QUOTA_PERIOD_MILLIS,
                 "rewardClaimed" to q.rewardClaimed,
             ),
         )
@@ -160,6 +165,7 @@ class Engine(
         require(!s.has("pair")) { "Putuskan pasangan terlebih dahulu" }
         require(s.str("fid").isNotBlank()) { "Pendaftaran perangkat belum selesai" }
         s.remove("join")
+        s.remove("pairInbox")
         s.put("outbox", JSONArray())
         val me = newIdentity(s)
         val invite =
@@ -207,6 +213,7 @@ class Engine(
         }
         require(s.str("fid").isNotBlank()) { "Pendaftaran perangkat belum selesai" }
         s.put("outbox", JSONArray())
+        s.remove("pairInbox")
         s.remove("hostInvite")
         s.remove("invitation")
         val me = newIdentity(s)
@@ -323,7 +330,7 @@ class Engine(
                 baseRemaining = (q.baseRemaining - 1).coerceAtLeast(0),
                 bonusRemaining =
                     if (q.baseRemaining == 0) q.bonusRemaining - 1 else q.bonusRemaining,
-                resetAt = if (q.resetAt == 0L) clock() + MOOD_QUOTA_HOUR else q.resetAt,
+                resetAt = if (q.resetAt == 0L) clock() + MOOD_QUOTA_PERIOD_MILLIS else q.resetAt,
             ),
         )
         s.put("lastSend", clock())
@@ -344,20 +351,22 @@ class Engine(
         Unit
     }
 
-    fun receive(payload: String): Incoming? = change { s ->
-        if (!s.has("identity")) return@change null
+    fun receive(payload: String): Incoming? = change { s -> receivePacket(s, payload) }
+
+    private fun receivePacket(s: JSONObject, payload: String): Incoming? {
+        if (!s.has("identity")) return null
         val (body, wrapper) =
             try {
                 Crypto.open(identity(s), payload)
             } catch (e: Exception) {
-                return@change null
+                return null
             }
         val original = s.toString()
-        try {
+        return try {
             require(body.getInt("v") == 1)
             when (body.str("kind")) {
                 "claim" -> {
-                    val inv = s.optJSONObject("hostInvite") ?: return@change null
+                    val inv = s.optJSONObject("hostInvite") ?: return null
                     val peer = body.getJSONObject("peer")
                     Crypto.verify(peer, wrapper)
                     require(
@@ -395,8 +404,8 @@ class Engine(
                     null
                 }
                 "result" -> {
-                    val join = s.optJSONObject("join") ?: return@change null
-                    if (s.str("role") != "waiting") return@change null
+                    val join = s.optJSONObject("join") ?: return null
+                    if (s.str("role") != "waiting") return null
                     val host = join.getJSONObject("host")
                     Crypto.verify(host, wrapper)
                     require(
@@ -409,10 +418,52 @@ class Engine(
                         s.put("role", "connected")
                     } else s.put("role", "rejected")
                     s.put("outbox", JSONArray())
-                    null
+                    val buffered = s.optJSONArray("pairInbox")?.items().orEmpty()
+                    s.remove("pairInbox")
+                    var event: Incoming? = null
+                    if (s.has("pair"))
+                        buffered
+                            .filter { it.getLong("receivedAt") > clock() - DAY }
+                            .forEach {
+                                receivePacket(s, it.getString("payload"))?.let { received ->
+                                    event = received
+                                }
+                            }
+                    event
                 }
                 else -> {
-                    val p = s.optJSONObject("pair") ?: return@change null
+                    val p = s.optJSONObject("pair")
+                    if (p == null) {
+                        // FCM may deliver session messages before the pairing result.
+                        // Keep only packets signed by the host of the pending invitation.
+                        val join = s.optJSONObject("join") ?: return null
+                        if (s.str("role") != "waiting") return null
+                        val host = join.getJSONObject("host")
+                        Crypto.verify(host, wrapper)
+                        require(
+                            body.str("from") == host.str("id") &&
+                                body.str("to") == identity(s).str("id")
+                        )
+                        require(
+                            body.str("kind") in listOf("mood", "reaction", "address", "disconnect")
+                        )
+                        val id = body.getString("id")
+                        val buffered =
+                            s.array("pairInbox")
+                                .items()
+                                .filter {
+                                    it.str("id") != id && it.getLong("receivedAt") > clock() - DAY
+                                }
+                                .takeLast(31)
+                        s.put(
+                            "pairInbox",
+                            JSONArray(
+                                buffered +
+                                    obj("id" to id, "payload" to payload, "receivedAt" to clock())
+                            ),
+                        )
+                        return null
+                    }
                     val peer = p.getJSONObject("peer")
                     Crypto.verify(peer, wrapper)
                     require(
@@ -422,13 +473,13 @@ class Engine(
                     )
                     val seen = s.map("seen")
                     val id = body.getString("id")
-                    if (seen.has(id)) return@change null
+                    if (seen.has(id)) return null
                     val kind = body.getString("kind")
                     val seq = body.getLong("seq")
                     require(seq > 0)
                     val at = minOf(body.getLong("time"), clock())
                     val data = body.getJSONObject("data")
-                    if (at <= clock() - 30 * DAY) return@change null
+                    if (at <= clock() - 30 * DAY) return null
                     var result: Incoming? = null
                     when (kind) {
                         "mood" -> {
@@ -454,12 +505,12 @@ class Engine(
                             if (seq > s.optLong("widgetSeq")) {
                                 s.put("widget", item)
                                 s.put("widgetSeq", seq)
+                                result =
+                                    Incoming(
+                                        kind,
+                                        "${mood.emoji} Pasangan sedang ${mood.name.lowercase()}",
+                                    )
                             }
-                            result =
-                                Incoming(
-                                    kind,
-                                    "${mood.emoji} Pasangan sedang ${mood.name.lowercase()}",
-                                )
                         }
                         "reaction" -> {
                             val ref = data.getString("ref")
@@ -607,6 +658,7 @@ class Engine(
             .forEach { it.put("status", "canceled") }
         listOf(
                 "pair",
+                "pairInbox",
                 "identity",
                 "join",
                 "hostInvite",
@@ -667,6 +719,12 @@ class Engine(
 
     fun clean() = change { s ->
         expire(s)
+        s.optJSONArray("pairInbox")?.let { buffered ->
+            s.put(
+                "pairInbox",
+                JSONArray(buffered.items().filter { it.getLong("receivedAt") > clock() - DAY }),
+            )
+        }
         val cutoff = clock() - 30 * DAY
         val expired =
             s.array("history")

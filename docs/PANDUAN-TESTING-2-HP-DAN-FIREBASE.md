@@ -9,11 +9,11 @@ Panduan utama ini memakai **satu APK release yang sama pada HP A dan HP B**, kom
 | APK tunggal | [`app/build/outputs/apk/release/app-release.apk`](../app/build/outputs/apk/release/app-release.apk) |
 | Nama aplikasi | Couple Mood |
 | Package | `id.couplemood` |
-| Versi | `1.1.0`, versionCode `2` |
+| Versi | `1.1.4`, versionCode `6` |
 | Build dan pemeriksaan | [`scripts/siapkan-rilis.command`](../scripts/siapkan-rilis.command) |
 | Installer USB opsional | [`scripts/pasang-testing.command`](../scripts/pasang-testing.command) |
 | App Check release | Play Integrity |
-| Iklan pada APK testing | Unit uji Google; keamanan tetap release |
+| Iklan pada APK saat ini | **ID AdMob produksi milikmu**; keamanan release/Play Integrity |
 
 Urutan pekerjaan:
 
@@ -148,7 +148,7 @@ Script memeriksa signing, mencetak SHA-256 publik, lalu menjalankan `assembleRel
 
 Hasil selalu berada di **app/build/outputs/apk/release/app-release.apk**. Tunggu build berhasil sebelum membagikan APK; file lama mungkin masih ada jika build baru gagal.
 
-Default script menggunakan **unit iklan uji Google** dalam build release. Ini menjaga keamanan Play Integrity sekaligus menghindari interaksi pengujian dengan iklan produksi. Untuk distribusi sebenarnya, sesudah penyiapan AdMob selesai:
+APK 1.1.4 yang disiapkan sekarang memakai **ID AdMob produksi** melalui perintah di bawah. Default script tanpa flag tetap menggunakan **unit iklan uji Google** dalam build release. Ini menjaga keamanan Play Integrity sekaligus menghindari interaksi pengujian dengan iklan produksi. Untuk distribusi sebenarnya, sesudah penyiapan AdMob selesai:
 
 ```sh
 ./scripts/siapkan-rilis.command --production-ads
@@ -182,7 +182,7 @@ Pada komputer ini signing baru disimpan di `.local-signing/couple-mood-release.p
 
 1. Transfer `app-release.apk` secara pribadi ke A dan B.
 2. Pada masing-masing HP, buka file dan izinkan pemasangan dari aplikasi pengirim/file manager sesuai dialog Android.
-3. Selesaikan pemasangan, buka **Couple Mood**, dan cocokkan versi **1.1.0** di pengaturan aplikasi.
+3. Selesaikan pemasangan, buka **Couple Mood**, dan cocokkan versi **1.1.4** di pengaturan aplikasi.
 4. Tidak perlu USB debugging, ADB, memasukkan FID, atau mendaftarkan token per perangkat.
 
 ### 5.3 Installer USB opsional
@@ -239,7 +239,7 @@ Jika A terhubung tetapi B masih menunggu, periksa pengiriman konfirmasi dari A d
 
 Satu mood baru memakai satu kuota. **Kirim Ulang Status** membuat mood baru dan memakai kuota; tombol retry pada pesan gagal dengan ID yang sama tidak mengurangi kuota lagi. Periksa ID/waktu riwayat bila menguji retry agar tidak menganggap kiriman baru sebagai duplikat.
 
-## 7. Kuota dua kali per jam dan rewarded
+## 7. Kuota dua kali per 30 menit dan rewarded
 
 Kuota dihitung **per instalasi/per pengirim** dan tersimpan lokal. Menerima mood tidak memakai kuota. Perhitungan mengikuti jam perangkat; ini bukan rate limiter global di Worker.
 
@@ -248,12 +248,12 @@ Contoh untuk A:
 | Waktu/tindakan | Sisa | Harapan |
 | --- | --- | --- |
 | Sebelum kiriman pertama | 2 | Periode belum dimulai |
-| 10.00 kirim mood pertama | 1 | Timer menuju 11.00 langsung berjalan |
-| 10.10 kirim mood kedua | 0 | Timer tetap menuju 11.00 |
+| 10.00 kirim mood pertama | 1 | Timer menuju 10.30 langsung berjalan |
+| 10.10 kirim mood kedua | 0 | Timer tetap menuju 10.30 |
 | 10.15 selesai menonton rewarded | 2 bonus | Satu hadiah +2 pada periode ini |
 | Kirim dua mood bonus | 0 | Tidak bisa menumpuk hadiah kedua |
-| 11.00 periode berakhir | 2 dasar | Bonus tersisa gugur; hadiah periode baru tersedia saat syarat terpenuhi |
-| 11.05 kirim mood baru | 1 | Periode baru menuju 12.05 |
+| 10.30 periode berakhir | 2 dasar | Bonus tersisa gugur; hadiah periode baru tersedia saat syarat terpenuhi |
+| 10.35 kirim mood baru | 1 | Periode baru menuju 11.05 |
 
 Langkah uji:
 
@@ -280,7 +280,7 @@ Lakukan bergantian dengan A sebagai pengirim/B sebagai penerima, lalu balik pera
 | Koneksi terputus lalu pulih | Kirim satu mood, pulihkan internet | Antrean/penerimaan pulih; riwayat tidak berlipat akibat retry |
 | Setelah reboot dan unlock | Tunggu internet, kirim pada periode tersedia | Pairing tersimpan, notifikasi/widget kembali berfungsi |
 
-Tambahkan widget dari pemilih widget Android: coba kedua ukuran, beberapa instance, wallpaper terang dan gelap. Latar tetap hitam dengan opacity sekitar 86%. Teks mood/catatan harus terbaca dan mood terbaru konsisten dengan aplikasi. Catat waktu kirim, waktu notifikasi, waktu widget berubah dan waktu membuka aplikasi jika pembaruan baru terjadi sesudah dibuka.
+Tambahkan widget dari pemilih widget Android: coba kedua ukuran, beberapa instance, wallpaper terang dan gelap. Latar tetap hitam dengan opacity sekitar 80%. Teks mood/catatan harus terbaca dan mood terbaru konsisten dengan aplikasi. Catat waktu kirim, waktu notifikasi, waktu widget berubah dan waktu membuka aplikasi jika pembaruan baru terjadi sesudah dibuka.
 
 Periksa pada masing-masing HP:
 
@@ -296,7 +296,7 @@ Aplikasi menggunakan FCM, WorkManager, izin notifikasi, jaringan dan penerimaan 
 
 | Gejala | Periksa |
 | --- | --- |
-| Tombol Buat key belum aktif | Internet, Google Play services, pendaftaran FID, konfigurasi Firebase APK |
+| Tombol Buat key belum aktif | Perbarui ke 1.1.2 (4), lihat status pendaftaran di kartu pairing. Jika gagal, periksa internet/Google Play services lalu ketuk **Coba daftarkan perangkat lagi**. Versi sebelumnya kehilangan flag FCM FID pada manifest. |
 | Pairing menunggu | Kedua HP online, key lengkap/belum kedaluwarsa, App Check kedua pengirim, retry setelah 30 detik |
 | App Check gagal/HTTP 403 | SHA-256 cocok dengan APK, provider Play Integrity, pengaitan proyek dan kebijakan sideload bagian 3; jangan pakai token debug |
 | APK release terpasang tetapi request ditolak | Instalasi berhasil tidak membuktikan Play Integrity berhasil; lihat metrik App Check/error aman |
@@ -304,7 +304,7 @@ Aplikasi menggunakan FCM, WorkManager, izin notifikasi, jaringan dan penerimaan 
 | HTTP 429 atau 5xx/timeout | Tunggu retry/backoff, periksa health dan kategori error relay; jangan menekan kirim berkali-kali |
 | Notifikasi hilang tetapi mood masuk | Izin sistem, channel, sakelar aplikasi, DND dan pengaturan privasi layar kunci |
 | Widget baru berubah saat aplikasi dibuka | Bandingkan waktu FCM masuk, pembatasan background dan widget yang dipasang dari package benar |
-| Kuota/timer tidak terlihat | Pastikan versi 1.1.0 package id.couplemood dan sudah Terhubung; jangan membuka aplikasi demo lama |
+| Kuota/timer tidak terlihat | Pastikan versi 1.1.2 package id.couplemood dan sudah Terhubung; jangan membuka aplikasi demo lama |
 | Iklan tidak tersedia | Internet, consent UMP, unit iklan uji dan error SDK; identitas App Check bukan ID test device AdMob |
 | Pembaruan APK ditolak | Signing berbeda; baca bagian 5.4 sebelum menghapus aplikasi/data |
 
@@ -314,7 +314,7 @@ Untuk diagnosis, bagikan kategori error, status HTTP, versi APK/Android dan wakt
 
 ```text
 Tanggal:
-Versi APK: 1.1.0 (2)
+Versi APK: 1.1.4 (6)
 Lokasi APK: app/build/outputs/apk/release/app-release.apk
 SHA-256 sertifikat sesuai panduan: ya/tidak
 SHA-256 file APK (opsional):
@@ -328,7 +328,7 @@ A → B: waktu kirim / notifikasi / widget / tampil aplikasi
 B → A: waktu kirim / notifikasi / widget / tampil aplikasi
 Timer dimulai setelah kiriman pertama A/B:
 Batas 2 dasar dan satu reward +2 A/B:
-Reset satu jam / sisa bonus tidak ditumpuk:
+Reset 30 menit / sisa bonus tidak ditumpuk:
 Reaction dan riwayat:
 Background / layar terkunci / jaringan pulih / reboot:
 Error yang masih ada (tanpa rahasia):
@@ -337,3 +337,117 @@ Error yang masih ada (tanpa rahasia):
 SHA-256 release serta kebijakan App Check jarak jauh sudah terverifikasi melalui API. Bagian yang **belum terbukti**: pengaitan Play Console, attestation Play Integrity pada kedua HP, pairing/delivery FCM internet nyata, efektivitas notifikasi/widget dalam Doze dan pembatasan OEM, callback iklan nyata, serta kompatibilitas seluruh versi Android. Hasil build dan pemeriksaan artefak dicatat di [dokumen pengujian](project-docs/development/testing.md).
 
 Rujukan: [Firebase Play Integrity](https://firebase.google.com/docs/app-check/android/play-integrity-provider), [verifikasi App Check pada backend khusus](https://firebase.google.com/docs/app-check/custom-resource-backend), [FCM Android](https://firebase.google.com/docs/cloud-messaging/android/client), [signing Android](https://developer.android.com/studio/publish/app-signing).
+
+## 11. Hasil pemeriksaan ulang versi 1.1.1 (3)
+
+APK di bagian 1 sudah diperbarui dengan perbaikan hasil pemeriksaan berikut. Gunakan APK terbaru yang sama pada A dan B. Jika keduanya sudah memakai release 1.1.0 dari keystore yang sama, pembaruan ini dapat dipasang tanpa mencopot aplikasi; data lokal dan pairing dipertahankan.
+
+| Bagian | Status pemeriksaan kode/otomatis | Pemeriksaan dua HP yang masih diperlukan |
+| --- | --- | --- |
+| Identitas dan pairing | FID otomatis, key privat, retry/persistensi; pesan sebelum konfirmasi sekarang ditahan sementara lalu diproses setelah konfirmasi valid | Pairing internet nyata dan attestation kedua HP |
+| Mood/reaction/riwayat | Katalog, catatan, sesi, deduplikasi, urutan pesan dan retensi diuji | Tampilan dan interaksi nyata |
+| Kuota | 2 dasar/jam, timer setelah kiriman pertama, satu reward +2, tidak ditumpuk, restart/retry diuji | Hitung mundur dan reset pada HP |
+| Iklan | UMP dan callback earned reward dipertahankan; APK memakai unit uji | Selesai, ditutup, gagal muat dan rotasi saat iklan |
+| Notifikasi | Izin/channel/sakelar tetap tersedia; pesan mood lama tidak mengganti kabar terbaru | Izin Android, DND, lockscreen dan background |
+| Widget | Hitam alpha 0,86, dua ukuran, StateFlow dan WorkManager; render tidak menahan antrean kirim | Launcher, beberapa widget, wallpaper dan Doze |
+| Background | FCM dan pekerjaan retry/boot dipertahankan; tanpa service terus-menerus | Pembatasan OEM, jaringan pulih, reboot dan force-stop |
+| Release | Signature/sertifikat sama, non-debuggable, Play Integrity, tanpa Debug Provider/berkas kredensial dalam APK | Verdict Play Integrity perangkat dan pengaitan Play Console |
+| Worker aktif | 21 tes relay lokal lulus; kontrak v1 dipertahankan | Versi deployment/prioritas FCM aktif belum dapat dicocokkan karena sesi Cloudflare tidak terautentikasi |
+
+Total **52 tes otomatis lulus** (31 domain + 21 relay), build release serta lint tanpa error. Hasil tersebut tidak membuktikan aplikasi bebas seluruh bug atau menggantikan pengujian dua HP. Log dan rincian regresi ada di [catatan pengujian](project-docs/development/testing.md#pemeriksaan-ulang-dan-perbaikan-111-3--1-januari-2027).
+
+Tambahkan skenario pairing berikut: segera setelah HP A menampilkan Terhubung, kirim mood pertama sebelum HP B selesai memperbarui status. Setelah B Terhubung, mood tersebut harus muncul sekali di riwayat/widget. Urutan kedatangan FCM tidak bisa dipaksa lewat UI biasa; tes domain sudah memeriksa urutan terbalik dan restart pada kondisi ini.
+
+
+## 12. Perbaikan tombol Buat key — versi 1.1.2 (4)
+
+Versi sebelumnya memanggil FCM `register()` tetapi belum memasang metadata `firebase_messaging_installation_id_enabled=true`. SDK menolak API tersebut saat flag tidak aktif. Callback `onRegistered()` tidak mengisi FID lokal, sehingga syarat tombol `state.ready` tetap false. Ini bug konfigurasi aplikasi; tidak perlu menambah token debug atau membuat ulang backend.
+
+APK 1.1.2 menambahkan flag FID, menangani hasil/gagal pendaftaran, batas tunggu 45 detik untuk status UI, dan tombol **Coba daftarkan perangkat lagi**. Pendaftaran tetap memakai Firebase/FCM asli. Jika percobaan gagal karena koneksi atau layanan Google, alasan umum ditampilkan di kartu pairing; pengguna dapat mencoba kembali. Tombol Buat key tetap menunggu FID hasil pendaftaran yang sah.
+
+Pasang pembaruan APK pada A dan B tanpa uninstall karena keystore release tidak berubah. Buka dengan internet dan Google Play services aktif, tunggu status pendaftaran selesai, lalu buat key. Jika tetap gagal, catat teks status pendaftaran yang tampil. Keberhasilan pendaftaran FCM berbeda dari kelulusan App Check yang baru diperlukan saat pengiriman ke relay; Play Integrity tetap aktif.
+
+Rujukan API: [FirebaseMessaging.register() dan flag FID](https://firebase.google.com/docs/reference/android/com/google/firebase/messaging/FirebaseMessaging#register()), [penyiapan klien FCM](https://firebase.google.com/docs/cloud-messaging/android/client).
+
+
+## 13. AdMob produksi aktif — versi 1.1.3 (5)
+
+APK pada lokasi tunggal bagian 1 sekarang memakai ID dari catatan AdMob milikmu:
+
+| Konfigurasi | Nilai |
+| --- | --- |
+| AdMob App ID di manifest | `ca-app-pub-3575766394070384~9587622387` |
+| Banner pada Riwayat | `ca-app-pub-3575766394070384/6781495649` |
+| Rewarded video | `ca-app-pub-3575766394070384/7180950892` |
+
+Native tidak diaktifkan karena belum ada penempatan native dalam desain sekarang. ID iklan bersifat konfigurasi publik, berbeda dari token debug Firebase atau kredensial server.
+
+### Pasang dan lihat penempatan iklan
+
+1. Perbarui kedua HP memakai `app/build/outputs/apk/release/app-release.apk` versi **1.1.4 (6)**, tanpa uninstall. Signing sama dengan release sebelumnya.
+2. Buka aplikasi dengan internet aktif. Jika UMP perlu menampilkan persetujuan privasi, selesaikan sesuai pilihanmu. Aplikasi hanya meminta iklan jika `canRequestAds()` mengizinkan.
+3. Buka tab **Riwayat** dan gulir ke bagian bawah untuk banner. Banner tidak dipasang pada layar pairing atau tab Mood.
+4. Untuk rewarded, kirim dua mood dasar sampai kuota habis, lalu tekan **Tonton iklan · +2 kiriman**. Iklan ini tidak muncul otomatis saat aplikasi dibuka.
+5. Selesaikan rewarded untuk memperoleh tambahan dua kiriman. Menutup iklan lebih awal atau gagal memuat tidak memberi tambahan. Batas satu hadiah per periode tetap berlaku.
+6. Jika gagal, catat jenis iklan, teks dan kode yang tampil. Banner menyediakan **Coba muat iklan lagi**; kegagalan consent menyediakan **Coba siapkan iklan lagi**. Tidak perlu mengubah Firebase atau Worker untuk mengatasi penayangan AdMob.
+
+Kode gagal muat dari domain Google Ads yang umum:
+
+| Kode | Arti umum / langkah |
+| --- | --- |
+| 1 | Permintaan/konfigurasi ditolak; cocokkan App ID, Ad Unit ID, jenis unit dan aplikasi di AdMob |
+| 2 | Gangguan jaringan; periksa internet, VPN, Private DNS atau pemblokir iklan yang kamu gunakan |
+| 3 | No fill: belum ada iklan yang dapat ditayangkan; bukan bukti ID salah |
+| Lainnya | Catat kode dan pesan SDK untuk diagnosis lebih lanjut |
+
+Jika membutuhkan detail teknis dan komputer tersedia, gunakan Logcat dengan tag `CoupleMoodAds`. Log ini mencatat domain/kode/pesan error SDK iklan atau consent; jangan ikut membagikan log FCM atau informasi pairing pribadi. Kode error consent dan kode error iklan berasal dari API berbeda; jangan menafsirkannya sebagai kategori yang sama.
+
+### Pengaturan dashboard yang perlu dipastikan pemilik
+
+Status dashboard **belum diverifikasi** pada sesi ini. Jangan membuat ulang aplikasi/unit yang sudah benar. Periksa aplikasi `id.couplemood` di akun pemilik ID di atas:
+
+1. **Apps → Couple Mood → App settings**: AdMob App ID sesuai tabel dan aplikasi Android yang benar.
+2. **Ad units**: unit banner berjenis Banner dan unit rewarded berjenis Rewarded, dengan ID yang sama seperti tabel. Unit baru bisa memerlukan waktu tersedia; panduan Google menyarankan menunggu hingga sekitar satu jam untuk kasus publisher data belum ditemukan.
+3. **App readiness / All apps**: lihat status siap, sedang ditinjau, membutuhkan tindakan atau tidak disetujui. Lengkapi tindakan yang ditampilkan AdMob. APK sideload yang terpasang tidak otomatis membuat aplikasi lolos review AdMob.
+4. Untuk app readiness review, Google mensyaratkan aplikasi dipublikasikan serta ditautkan ke listing pada store yang didukung. Jika aplikasi masih unpublished, periksa ketentuan dan status penayangan yang diberikan dashboard; jangan menganggap ID produksi menjamin adanya iklan.
+5. **Privacy & messaging**: periksa konfigurasi pesan untuk aplikasi dan wilayah pengguna sesuai kebutuhan. Kode sudah menjalankan UMP dan menyediakan **Pilihan privasi iklan** saat diwajibkan; kode tidak memaksa persetujuan atau mengabaikan kegagalannya.
+6. **Policy center**, status akun, verifikasi aplikasi/app-ads.txt atau permintaan lain yang muncul: selesaikan sesuai petunjuk dashboard. Jangan mengubah batas/kebijakan hanya untuk memaksa pengisian iklan.
+
+Untuk pengujian berulang dengan ID produksi, daftarkan HP sebagai **test device** melalui AdMob sesuai dokumentasi. Jangan menekan iklan produksi untuk mencoba klik. Ini terpisah dari Debug App Check dan tidak mengubah keamanan Firebase. Jika hanya ingin menguji callback iklan tanpa bergantung pada kesiapan produksi, bangun dengan unit Google uji:
+
+```sh
+./scripts/siapkan-rilis.command
+```
+
+Untuk membangun kembali APK produksi yang tersedia sekarang:
+
+```sh
+./scripts/siapkan-rilis.command --production-ads
+```
+
+Keduanya memperbarui lokasi APK yang sama, sehingga selalu periksa mode iklan pada output build sebelum membagikan file.
+
+Rujukan resmi: [UMP dan canRequestAds](https://developers.google.com/admob/android/privacy), [rewarded Android](https://developers.google.com/admob/android/rewarded), [diagnosis kegagalan muat](https://developers.google.com/admob/android/ad-load-errors), [app readiness](https://support.google.com/admob/answer/10564477?hl=en), [masalah onboarding/unit baru](https://support.google.com/admob/answer/9905175?hl=en), dan [test devices](https://developers.google.com/admob/android/test-ads).
+
+
+## 14. Perubahan 1.1.4 (6): 30 menit, widget, dan regresi iklan
+
+**Aturan aktif:** dua mood dasar per **30 menit sejak kiriman pertama**. Saat kuota habis, satu rewarded ad boleh memberi dua mood tambahan. Maksimal empat mood dalam satu periode, tanpa penumpukan. Kiriman kedua, retry, atau iklan tidak memulai ulang hitung mundur. Sisa bonus berakhir bersama periode. Catatan bagian 11–13 merekam versi terdahulu; durasi yang berlaku sekarang adalah 30 menit.
+
+Update dapat dipasang tanpa uninstall. Jika APK lama masih menyimpan deadline 60 menit, aplikasi mempertahankan waktu kiriman pertama lalu menghitung deadline baru menjadi 30 menit. Contoh: mood pertama 10.00, deadline lama 11.00; setelah update deadline menjadi 10.30. Jika sekarang sudah lewat 10.30, kuota dasar langsung pulih. Jumlah bonus dan status hadiah tetap dijaga sampai batas periode baru; migrasi tidak memberi hadiah tambahan. Pairing dan riwayat tidak dihapus.
+
+Widget menggunakan hitam dengan opacity **80%** (sebelumnya 86%). Teks/emoji tetap terang. Tambahkan kedua ukuran widget, uji wallpaper terang/gelap dan beberapa widget sekaligus. Pembaruan visual launcher masih perlu diperiksa pada HP.
+
+Pengujian otomatis iklan menggunakan controller yang sama dengan aplikasi dan pengganti SDK khusus tes; APK tetap menggunakan Google Mobile Ads/UMP asli. Skenario mencakup:
+
+- Consent berhasil/gagal, cached consent saat koneksi gagal, penolakan akses iklan, pembatalan Activity serta perubahan pilihan privasi.
+- Permintaan rewarded ganda dicegah, hasil muat hanya ditampilkan sekali, gagal muat dapat dicoba kembali.
+- Gagal tampil atau ditutup tanpa earned reward tidak memberi kuota. Callback earned reward duplikat hanya diproses sekali.
+- Jika periode berakhir atau consent berubah selama pemuatan, iklan tidak ditampilkan. Hadiah dari periode lama tidak menambah kuota periode baru.
+- Callback dismissal lama tidak mengubah status pemuatan iklan baru. SDK mediasi yang mengirim earned sesudah dismissal tetap didukung.
+
+**Batas verifikasi:** uji controller dan build tidak membuktikan iklan AdMob dari internet benar-benar dimuat/tampil. Satu HP dengan Google Play services dan test ads/test device masih diperlukan untuk membuktikan banner, fullscreen rewarded, consent dan callback SDK secara nyata. Jangan mencoba klik iklan produksi sebagai pengujian. Ikuti penempatan dan langkah diagnosis di bagian 13.
+
+Build 1.1.4 mempertahankan ID rewarded produksi `ca-app-pub-3575766394070384/7180950892`. File catatan sekarang juga memuat entri `.../6182019401`; pilihan pengganti sudah ditanyakan dan belum diterapkan pada APK ini. File catatan milikmu tidak diubah.
+
+Hasil otomatis versi ini: **73 tes lulus**, build release dan lint tanpa error. Tidak ada HP terhubung selama verifikasi, sehingga penayangan iklan jaringan dan penampilan widget pada launcher tetap perlu diuji. Pasang pembaruan tanpa uninstall, periksa versi **1.1.4**, lalu uji reset tepat 30 menit, dua ukuran widget, banner di Riwayat dan rewarded setelah kuota dasar habis. Coba tutup iklan uji sebelum earned dan selesaikan iklan uji berikutnya; hanya yang memperoleh earned reward boleh menambah kuota.
