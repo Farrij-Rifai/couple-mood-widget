@@ -9,7 +9,7 @@ Panduan utama ini memakai **satu APK release yang sama pada HP A dan HP B**, kom
 | APK tunggal | [`app/build/outputs/apk/release/app-release.apk`](../app/build/outputs/apk/release/app-release.apk) |
 | Nama aplikasi | Couple Mood |
 | Package | `id.couplemood` |
-| Versi | `1.1.4`, versionCode `6` |
+| Versi | `1.1.6`, versionCode `8` |
 | Build dan pemeriksaan | [`scripts/siapkan-rilis.command`](../scripts/siapkan-rilis.command) |
 | Installer USB opsional | [`scripts/pasang-testing.command`](../scripts/pasang-testing.command) |
 | App Check release | Play Integrity |
@@ -148,7 +148,7 @@ Script memeriksa signing, mencetak SHA-256 publik, lalu menjalankan `assembleRel
 
 Hasil selalu berada di **app/build/outputs/apk/release/app-release.apk**. Tunggu build berhasil sebelum membagikan APK; file lama mungkin masih ada jika build baru gagal.
 
-APK 1.1.4 yang disiapkan sekarang memakai **ID AdMob produksi** melalui perintah di bawah. Default script tanpa flag tetap menggunakan **unit iklan uji Google** dalam build release. Ini menjaga keamanan Play Integrity sekaligus menghindari interaksi pengujian dengan iklan produksi. Untuk distribusi sebenarnya, sesudah penyiapan AdMob selesai:
+APK 1.1.6 yang disiapkan sekarang memakai **ID AdMob produksi** melalui perintah di bawah. Default script tanpa flag tetap menggunakan **unit iklan uji Google** dalam build release. Ini menjaga keamanan Play Integrity sekaligus menghindari interaksi pengujian dengan iklan produksi. Untuk distribusi sebenarnya, sesudah penyiapan AdMob selesai:
 
 ```sh
 ./scripts/siapkan-rilis.command --production-ads
@@ -182,7 +182,7 @@ Pada komputer ini signing baru disimpan di `.local-signing/couple-mood-release.p
 
 1. Transfer `app-release.apk` secara pribadi ke A dan B.
 2. Pada masing-masing HP, buka file dan izinkan pemasangan dari aplikasi pengirim/file manager sesuai dialog Android.
-3. Selesaikan pemasangan, buka **Couple Mood**, dan cocokkan versi **1.1.4** di pengaturan aplikasi.
+3. Selesaikan pemasangan, buka **Couple Mood**, dan cocokkan versi **1.1.6** di pengaturan aplikasi.
 4. Tidak perlu USB debugging, ADB, memasukkan FID, atau mendaftarkan token per perangkat.
 
 ### 5.3 Installer USB opsional
@@ -314,7 +314,7 @@ Untuk diagnosis, bagikan kategori error, status HTTP, versi APK/Android dan wakt
 
 ```text
 Tanggal:
-Versi APK: 1.1.4 (6)
+Versi APK: 1.1.6 (8)
 Lokasi APK: app/build/outputs/apk/release/app-release.apk
 SHA-256 sertifikat sesuai panduan: ya/tidak
 SHA-256 file APK (opsional):
@@ -384,7 +384,7 @@ Native tidak diaktifkan karena belum ada penempatan native dalam desain sekarang
 
 ### Pasang dan lihat penempatan iklan
 
-1. Perbarui kedua HP memakai `app/build/outputs/apk/release/app-release.apk` versi **1.1.4 (6)**, tanpa uninstall. Signing sama dengan release sebelumnya.
+1. Perbarui kedua HP memakai `app/build/outputs/apk/release/app-release.apk` versi **1.1.6 (8)**, tanpa uninstall. Signing sama dengan release sebelumnya.
 2. Buka aplikasi dengan internet aktif. Jika UMP perlu menampilkan persetujuan privasi, selesaikan sesuai pilihanmu. Aplikasi hanya meminta iklan jika `canRequestAds()` mengizinkan.
 3. Buka tab **Riwayat** dan gulir ke bagian bawah untuk banner. Banner tidak dipasang pada layar pairing atau tab Mood.
 4. Untuk rewarded, kirim dua mood dasar sampai kuota habis, lalu tekan **Tonton iklan · +2 kiriman**. Iklan ini tidak muncul otomatis saat aplikasi dibuka.
@@ -400,7 +400,7 @@ Kode gagal muat dari domain Google Ads yang umum:
 | 3 | No fill: belum ada iklan yang dapat ditayangkan; bukan bukti ID salah |
 | Lainnya | Catat kode dan pesan SDK untuk diagnosis lebih lanjut |
 
-Jika membutuhkan detail teknis dan komputer tersedia, gunakan Logcat dengan tag `CoupleMoodAds`. Log ini mencatat domain/kode/pesan error SDK iklan atau consent; jangan ikut membagikan log FCM atau informasi pairing pribadi. Kode error consent dan kode error iklan berasal dari API berbeda; jangan menafsirkannya sebagai kategori yang sama.
+Jika iklan tetap gagal, buka **Pengaturan → Diagnosis iklan → Salin diagnosis iklan** setelah mencoba banner atau rewarded. Kirim teks diagnosis tersebut untuk memeriksa format, unit, pesan asli SDK dan Response ID. Diagnosis berada di memori proses dan kegagalan tiap format dihapus saat format itu berhasil dimuat. Jika komputer tersedia, gunakan Logcat dengan tag `CoupleMoodAds`. Log ini mencatat domain/kode/pesan error SDK iklan atau consent; jangan ikut membagikan log FCM atau informasi pairing pribadi. Kode error consent dan kode error iklan berasal dari API berbeda; jangan menafsirkannya sebagai kategori yang sama.
 
 ### Pengaturan dashboard yang perlu dipastikan pemilik
 
@@ -451,3 +451,27 @@ Pengujian otomatis iklan menggunakan controller yang sama dengan aplikasi dan pe
 Build 1.1.4 mempertahankan ID rewarded produksi `ca-app-pub-3575766394070384/7180950892`. File catatan sekarang juga memuat entri `.../6182019401`; pilihan pengganti sudah ditanyakan dan belum diterapkan pada APK ini. File catatan milikmu tidak diubah.
 
 Hasil otomatis versi ini: **73 tes lulus**, build release dan lint tanpa error. Tidak ada HP terhubung selama verifikasi, sehingga penayangan iklan jaringan dan penampilan widget pada launcher tetap perlu diuji. Pasang pembaruan tanpa uninstall, periksa versi **1.1.4**, lalu uji reset tepat 30 menit, dua ukuran widget, banner di Riwayat dan rewarded setelah kuota dasar habis. Coba tutup iklan uji sebelum earned dan selesaikan iklan uji berikutnya; hanya yang memperoleh earned reward boleh menambah kuota.
+
+
+## 15. Diagnosis no fill — 1.1.5 (7)
+
+Kode 3 dari domain Google Mobile Ads saat **load** berarti permintaan berhasil tetapi tidak ada inventori iklan yang dikembalikan ([definisi SDK Google](https://developers.google.com/android/reference/com/google/android/gms/ads/AdRequest#ERROR_CODE_NO_FILL)). Kode numerik dari provider lain atau saat **show** mempunyai arti berbeda. Jangan menyimpulkan bahwa mengganti unit, Firebase atau sertifikat akan mengatasi no fill.
+
+Versi ini mengganti banner 320×50 tetap menjadi large anchored adaptive banner sesuai lebar ruang yang tersedia, dengan tinggi dari SDK dan pembaruan ukuran saat orientasi berubah. Pola ukuran mengikuti [panduan banner Google](https://developers.google.com/admob/android/banner/anchored-adaptive). Ini memperbaiki pemilihan ukuran, bukan jaminan fill rate.
+
+Menu **Pengaturan → Diagnosis iklan** menunjukkan mode ID produksi/unit uji dan kegagalan per format. Tombol salin menyertakan versi aplikasi/SDK, status izin request consent, unit yang benar-benar dipakai, domain/kode/pesan SDK, Response ID dan error adapter bila tersedia. Kredensial adapter, response extras, data mood dan key pairing tidak disertakan. Banner dan rewarded sama-sama melaporkan kegagalan; keberhasilan satu format tidak menghapus kegagalan format lainnya.
+
+Bila tetap no fill, periksa **All apps → status aplikasi**, kaitan listing store, verifikasi aplikasi/app-ads.txt serta **Policy center** di akun pemilik. Google mensyaratkan listing pada store yang didukung dan konfigurasi tautan yang sesuai untuk review kesiapan aplikasi ([panduan app readiness](https://support.google.com/admob/answer/10564477?hl=en)). Status dashboard belum diperiksa pada sesi ini. Unit produksi tetap mengikuti tabel bagian 13, termasuk rewarded `.../7180950892`; tidak ada pergantian diam-diam ke unit lain atau iklan uji.
+
+Gunakan perintah build tanpa `--production-ads` hanya bila sengaja ingin memeriksa integrasi dengan unit Google uji; perintah itu menimpa APK tunggal pada path yang sama. Bangun kembali dengan `--production-ads` untuk mengembalikan artefak produksi. Instal sebagai update tanpa uninstall agar pairing dan riwayat tetap tersimpan.
+
+
+## 16. Proses pairing dan tombol widget — 1.1.6 (8)
+
+Setelah menempel key dan menekan **Hubungkan pasangan**, aplikasi langsung menampilkan loading **Memeriksa key dan menyiapkan koneksi…**. Tahap berikutnya membedakan permintaan yang masih diantrekan/dikirim dan permintaan yang sudah diterima relay tetapi menunggu konfirmasi otomatis HP pembuat key. Tombol dan isian dikunci agar permintaan tidak tertimpa. Key tidak valid menampilkan error di kartu pairing, bukan loading tanpa akhir.
+
+Setelah 30 detik belum ada konfirmasi, spinner berhenti dan tersedia **Coba lagi** atau **Batalkan pairing**. Ini status tertunda, bukan bukti pasangan menolak: konfirmasi terlambat tetap diterima selama belum dibatalkan. Retry memakai permintaan yang sama dan memulai ulang tunggu 30 detik. Kegagalan kirim permanen dan key sudah dipakai ditampilkan secara terpisah. Tahap antre/menunggu/gagal bersumber dari snapshot lokal, sehingga kembali terlihat setelah aplikasi dibuka ulang. Setelah berhasil, kartu mood pasangan dengan status **Terhubung** menggantikan kartu pairing.
+
+Buka **Pengaturan → Tambahkan Widget**, pilih **Persegi · 2×2** atau **Memanjang · 4×1**, lalu konfirmasikan dialog Android/launcher. Izin pemasangan berada di launcher; respons API hanya berarti permintaan diterima, bukan widget sudah dipasang. Menutup dialog tanpa konfirmasi tidak dianggap berhasil. Pada launcher yang tidak mendukung, aplikasi menampilkan cara tekan lama layar utama → Widget → Couple Mood. Tombol ini dapat dipakai sebelum pairing; widget menampilkan ajakan menghubungkan pasangan.
+
+Uji perangkat yang diperlukan: key salah, pairing online, offline/timeout, retry, pembatalan dan hasil terlambat; rotasi/restart saat menunggu; pilih kedua ukuran widget; batalkan dialog pemilih maupun dialog launcher; coba launcher tanpa dukungan pin.

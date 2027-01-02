@@ -12,9 +12,11 @@ import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.messaging.*
 import java.net.URL
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 
 private val Context.preferences by preferencesDataStore("couple-mood")
@@ -39,6 +41,8 @@ data class UiState(
     val quota: MoodQuota = MoodQuota(),
     val registering: Boolean = false,
     val registrationError: String = "",
+    val pairing: PairingProgress = PairingProgress(),
+    val pairingError: String = "",
 )
 
 class MoodApplication : Application() {
@@ -60,6 +64,8 @@ class Repository private constructor(private val context: Context) {
     private val mutex = kotlinx.coroutines.sync.Mutex()
     @Volatile private var registering = false
     @Volatile private var registrationError = ""
+    private val pairingSubmitting = AtomicBoolean(false)
+    @Volatile private var pairingError = ""
     val ui = MutableStateFlow(UiState())
     val configured
         get() =
@@ -148,6 +154,7 @@ class Repository private constructor(private val context: Context) {
     private suspend fun refresh(error: String = "") {
         val e = engine()
         e.clean()
+        if (e.connected()) pairingError = ""
         val h = e.history()
         ui.value =
             UiState(
@@ -170,6 +177,9 @@ class Repository private constructor(private val context: Context) {
                 e.moodQuota(),
                 registering,
                 registrationError,
+                if (pairingSubmitting.get()) PairingProgress(PairingStage.PREPARING)
+                else e.pairingProgress(),
+                pairingError,
             )
     }
 
@@ -199,15 +209,57 @@ class Repository private constructor(private val context: Context) {
     fun invite() = action {
         require(demo || configured) { "Konfigurasi pengiriman belum tersedia" }
         engine().invite()
+        pairingError = ""
         Unit
     }
 
-    fun join(key: String) = action {
+    fun join(key: String) = pairingAction {
         require(demo || configured) { "Konfigurasi pengiriman belum tersedia" }
+        require(!engine().pairingProgress().pending) {
+            "Batalkan permintaan lama sebelum memakai key lain"
+        }
         engine().join(key.trim())
     }
 
-    fun retryPair() = action { engine().retryClaim() }
+    fun retryPair() = pairingAction { engine().retryClaim() }
+
+    private fun pairingAction(block: () -> Unit) {
+        if (!pairingSubmitting.compareAndSet(false, true)) return
+        pairingError = ""
+        ui.update { it.copy(pairing = PairingProgress(PairingStage.PREPARING), pairingError = "") }
+        scope.launch {
+            try {
+                initialized.await()
+                mutex.withLock {
+                    try {
+                        block()
+                        if (demo) pumpDemo()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        pairingError = e.message ?: "Pairing gagal. Periksa key dan coba lagi."
+                    } finally {
+                        pairingSubmitting.set(false)
+                    }
+                    refresh()
+                    schedule()
+                    scheduleWidgetUpdate(false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pairingError = e.message ?: "Pairing gagal. Tutup lalu buka kembali aplikasi."
+                ui.update {
+                    it.copy(
+                        pairing = PairingProgress(PairingStage.FAILED),
+                        pairingError = pairingError,
+                    )
+                }
+            } finally {
+                pairingSubmitting.set(false)
+            }
+        }
+    }
 
     fun send(mood: String, note: String) = action {
         engine().mood(mood, note)
@@ -226,7 +278,10 @@ class Repository private constructor(private val context: Context) {
         }
     }
 
-    fun disconnect(delete: Boolean) = action { engine().disconnect(delete) }
+    fun disconnect(delete: Boolean) = action {
+        engine().disconnect(delete)
+        pairingError = ""
+    }
 
     fun resend() = action {
         val last =

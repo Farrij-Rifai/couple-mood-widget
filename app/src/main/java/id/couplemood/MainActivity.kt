@@ -23,9 +23,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -387,6 +389,7 @@ private fun MoodApp(repo: Repository) {
                         }
                     }
                     item { PrivacyOptions(adsConsent) }
+                    item { AdDiagnosticsCard(adsConsent) }
                     item {
                         Panel {
                             Text("Pembaruan di latar belakang", fontWeight = FontWeight.SemiBold)
@@ -419,12 +422,7 @@ private fun MoodApp(repo: Repository) {
                             }
                         }
                     }
-                    item {
-                        InfoCard(
-                            "Widget di layar utama",
-                            "Tambahkan widget Couple Mood ukuran 2×2 atau 4×1 dari menu widget HP. Ketuk widget untuk membuka aplikasi.",
-                        )
-                    }
+                    item { Panel { WidgetInstallCard() } }
                     if (state.connected || state.invitation.isNotEmpty() || state.waitingSince > 0)
                         item {
                             OutlinedButton(
@@ -623,15 +621,18 @@ private fun MoodButton(
 
 @Composable
 private fun PairingCard(state: UiState, repo: Repository) {
-    var key by remember { mutableStateOf("") }
+    var key by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(state.waitingSince) {
-        while (state.waitingSince > 0) {
+    LaunchedEffect(state.pairing) {
+        do {
             tick = System.currentTimeMillis()
+            if (!state.pairing.pending) break
             delay(1000)
-        }
+        } while (true)
     }
+    val progress = state.pairing.at(tick)
+    val locked = progress.busy || progress.pending
     Panel {
         Text("♡", color = Gold, fontSize = 65.sp)
         Text("Mulai dari berdua.", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
@@ -641,6 +642,27 @@ private fun PairingCard(state: UiState, repo: Repository) {
             lineHeight = 22.sp,
         )
         Text(state.status, color = Gold)
+        if (progress.message.isNotEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            ) {
+                if (progress.busy)
+                    CircularProgressIndicator(
+                        Modifier.size(22.dp),
+                        color = Gold,
+                        strokeWidth = 2.dp,
+                    )
+                Text(progress.message, color = if (progress.busy) Gold else Muted)
+            }
+        }
+        if (state.pairingError.isNotBlank())
+            Text(
+                state.pairingError,
+                color = Color(0xFFFFB3AA),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         if (!state.ready && repo.configured) {
             Text(
                 when {
@@ -672,7 +694,7 @@ private fun PairingCard(state: UiState, repo: Repository) {
         }
         OutlinedButton(
             onClick = { repo.invite() },
-            enabled = state.ready,
+            enabled = state.ready && !locked,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(if (state.invitation.isEmpty()) "Buat key pasangan" else "Buat key baru")
@@ -680,27 +702,29 @@ private fun PairingCard(state: UiState, repo: Repository) {
         OutlinedTextField(
             value = key,
             onValueChange = { key = it },
+            enabled = !locked,
+            isError = state.pairingError.isNotBlank(),
             label = { Text("Tempel key pasangan") },
             modifier = Modifier.fillMaxWidth(),
             maxLines = 3,
         )
         Button(
             onClick = { repo.join(key) },
-            enabled = key.isNotBlank() && state.ready,
+            enabled = key.isNotBlank() && state.ready && !locked,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Hubungkan pasangan")
+            Text(if (progress.busy) "Menghubungkan…" else "Hubungkan pasangan")
         }
-        if (state.waitingSince > 0 && state.status == "Menunggu perangkat pembuat key")
-            TextButton(
-                onClick = { repo.retryPair() },
-                enabled = tick - state.waitingSince >= 30000,
-            ) {
+        if (progress.pending) {
+            TextButton(onClick = { repo.retryPair() }, enabled = progress.canRetry(tick)) {
                 Text(
-                    if (tick - state.waitingSince >= 30000) "Coba lagi"
-                    else "Menunggu konfirmasi otomatis…"
+                    if (progress.canRetry(tick)) "Coba lagi"
+                    else
+                        "Coba lagi dalam ${((PAIRING_RETRY_MILLIS - (tick - progress.since) + 999) / 1000).coerceIn(0, 30)} detik"
                 )
             }
+            TextButton(onClick = { repo.disconnect(false) }) { Text("Batalkan pairing") }
+        }
         if (!repo.configured && !state.demo) {
             Text("Pengiriman belum diaktifkan pada build ini.", color = Muted, fontSize = 12.sp)
             if (BuildConfig.DEBUG)
@@ -844,43 +868,56 @@ private fun HistoryBanner(consent: AdsConsentState) {
                 TextButton(onClick = { consent.gather() }) { Text("Coba siapkan iklan lagi") }
         } else if (activity != null) {
             Text("IKLAN", fontSize = 9.sp, color = Muted, letterSpacing = 2.sp)
-            key(attempt) {
-                AndroidView(
-                    factory = { ctx ->
-                        AdView(ctx).apply {
-                            val banner = this
-                            adUnitId = BuildConfig.BANNER
-                            setAdSize(AdSize.BANNER)
-                            adListener =
-                                object : AdListener() {
-                                    override fun onAdLoaded() {
-                                        if (view === banner) error = ""
-                                    }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val adWidth = maxWidth.value.toInt().coerceAtLeast(1)
+                val adContext = LocalContext.current
+                val orientation = LocalConfiguration.current.orientation
+                val adSize =
+                    remember(adWidth, adContext, orientation) {
+                        AdSize.getLargeAnchoredAdaptiveBannerAdSize(adContext, adWidth)
+                    }
+                key(attempt, adSize) {
+                    AndroidView(
+                        factory = { ctx ->
+                            AdView(ctx).apply {
+                                val banner = this
+                                adUnitId = BuildConfig.BANNER
+                                setAdSize(adSize)
+                                adListener =
+                                    object : AdListener() {
+                                        override fun onAdLoaded() {
+                                            if (view === banner) {
+                                                error = ""
+                                                AdsDiagnostics.loaded(AdPlacement.BANNER)
+                                            }
+                                        }
 
-                                    override fun onAdFailedToLoad(failure: LoadAdError) {
-                                        if (view === banner) error = adFailureText(failure)
+                                        override fun onAdFailedToLoad(failure: LoadAdError) {
+                                            if (view === banner)
+                                                error = adFailureText(failure, AdPlacement.BANNER)
+                                        }
                                     }
-                                }
-                            view = banner
-                            MobileAds.initialize(ctx.applicationContext) {
-                                activity.runOnUiThread {
-                                    if (
-                                        view === banner &&
-                                            !activity.isDestroyed &&
-                                            !activity.isFinishing &&
-                                            consent.canRequestAds
-                                    )
-                                        banner.loadAd(AdRequest.Builder().build())
+                                view = banner
+                                MobileAds.initialize(ctx.applicationContext) {
+                                    activity.runOnUiThread {
+                                        if (
+                                            view === banner &&
+                                                !activity.isDestroyed &&
+                                                !activity.isFinishing &&
+                                                consent.canRequestAds
+                                        )
+                                            banner.loadAd(AdRequest.Builder().build())
+                                    }
                                 }
                             }
-                        }
-                    },
-                    onRelease = { banner ->
-                        if (view === banner) view = null
-                        banner.destroy()
-                    },
-                    modifier = Modifier.width(320.dp).height(50.dp),
-                )
+                        },
+                        onRelease = { banner ->
+                            if (view === banner) view = null
+                            banner.destroy()
+                        },
+                        modifier = Modifier.fillMaxWidth().height(adSize.height.dp),
+                    )
+                }
             }
             if (error.isNotEmpty()) {
                 Text(error, color = Muted, fontSize = 12.sp)

@@ -95,4 +95,18 @@ class AppTest {
             db.close()
         }
     }
+
+    @Test
+    fun settingsOffersBothWidgetSizesAndCanCancelBeforeRequestingLauncher() {
+        compose.waitUntil(15000) { Repository.get(compose.activity).ui.value.loaded }
+        compose.onNodeWithText("Pengaturan").performClick()
+        compose.onNodeWithTag("main-list").performScrollToNode(hasText("Tambahkan Widget"))
+        compose.onNodeWithText("Tambahkan Widget").performClick()
+        compose.onNodeWithText("Pilih ukuran widget").assertIsDisplayed()
+        compose.onNodeWithText("Persegi · 2×2").assertIsDisplayed()
+        compose.onNodeWithText("Memanjang · 4×1").assertIsDisplayed()
+        compose.onNodeWithText("Batal").performClick()
+        compose.onNodeWithText("Pilih ukuran widget").assertDoesNotExist()
+        compose.onNodeWithText("Tambahkan Widget").assertIsDisplayed()
+    }
 }

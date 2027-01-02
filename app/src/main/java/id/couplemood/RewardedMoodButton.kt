@@ -29,10 +29,11 @@ private class GoogleRewardedClient(private val activity: Activity) : RewardedCli
                     AdRequest.Builder().build(),
                     object : RewardedAdLoadCallback() {
                         override fun onAdFailedToLoad(failure: LoadAdError) {
-                            failed(adFailureText(failure))
+                            failed(adFailureText(failure, AdPlacement.REWARDED))
                         }
 
                         override fun onAdLoaded(ad: RewardedAd) {
+                            AdsDiagnostics.loaded(AdPlacement.REWARDED)
                             loaded(
                                 object : RewardedPlacement {
                                     override fun show(
@@ -49,7 +50,13 @@ private class GoogleRewardedClient(private val activity: Activity) : RewardedCli
                                                 override fun onAdFailedToShowFullScreenContent(
                                                     failure: AdError
                                                 ) {
-                                                    failed(adFailureText(failure, loading = false))
+                                                    failed(
+                                                        adFailureText(
+                                                            failure,
+                                                            AdPlacement.REWARDED,
+                                                            loading = false,
+                                                        )
+                                                    )
                                                 }
                                             }
                                         ad.show(activity) { earned() }

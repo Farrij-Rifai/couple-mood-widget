@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.*
 import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.LoadAdError
 import com.google.android.ump.ConsentInformation
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.FormError
@@ -59,20 +60,29 @@ internal fun rememberAdsConsent(): AdsConsentState {
     return state
 }
 
-internal fun adFailureText(failure: AdError, loading: Boolean = true): String {
-    Log.w(
-        "CoupleMoodAds",
-        "ad_failed domain=${failure.domain} code=${failure.code}: ${failure.message}",
-    )
-    val reason =
-        if (loading && failure.domain == "com.google.android.gms.ads")
-            when (failure.code) {
-                1 -> "Permintaan iklan ditolak. Periksa konfigurasi AdMob."
-                2 -> "Koneksi ke layanan iklan gagal. Periksa internet."
-                3 -> "Belum ada iklan tersedia saat ini. Coba lagi nanti."
-                else -> "Iklan belum dapat dimuat. Coba lagi nanti."
-            }
-        else if (loading) "Iklan belum dapat dimuat. Coba lagi nanti."
-        else "Iklan tidak dapat ditampilkan. Coba lagi nanti."
-    return "$reason (kode ${failure.code})"
+internal fun adFailureText(
+    failure: AdError,
+    placement: AdPlacement,
+    loading: Boolean = true,
+): String {
+    val response = (failure as? LoadAdError)?.responseInfo
+    val report =
+        AdFailure(
+            placement = placement,
+            domain = failure.domain,
+            code = failure.code,
+            sdkMessage = failure.message,
+            loading = loading,
+            responseId = response?.responseId,
+            // Deliberately omit adapter credentials and ResponseInfo.responseExtras.
+            adapters =
+                response?.adapterResponses.orEmpty().map { adapter ->
+                    val error = adapter.adError
+                    "Adapter: ${adapter.adapterClassName}; ${adapter.latencyMillis} ms; " +
+                        (error?.let { "${it.domain}/${it.code}: ${it.message}" } ?: "tanpa error")
+                },
+        )
+    AdsDiagnostics.failed(report)
+    Log.w("CoupleMoodAds", report.details())
+    return report.userMessage
 }

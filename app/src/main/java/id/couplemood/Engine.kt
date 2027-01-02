@@ -149,6 +149,26 @@ class Engine(
 
     fun waitingSince() = inspect { it.optLong("waitingSince") }
 
+    fun pairingProgress(): PairingProgress = inspect { s ->
+        val stage =
+            when {
+                s.has("pair") -> PairingStage.CONNECTED
+                s.str("role") == "rejected" -> PairingStage.REJECTED
+                s.str("role") != "waiting" -> PairingStage.IDLE
+                else -> {
+                    val claim = s.array("outbox").items().firstOrNull { it.str("kind") == "claim" }
+                    when {
+                        claim == null || claim.str("status") == "failed" -> PairingStage.FAILED
+                        claim.str("status") == "pending" &&
+                            clock() - claim.getLong("queued") >= DAY -> PairingStage.FAILED
+                        claim.str("status") == "waiting" -> PairingStage.WAITING
+                        else -> PairingStage.QUEUED
+                    }
+                }
+            }
+        PairingProgress(stage, s.optLong("waitingSince"))
+    }
+
     fun ready() = inspect { it.str("fid").isNotBlank() }
 
     fun address(fid: String) = change { s ->
@@ -630,7 +650,10 @@ class Engine(
     }
 
     fun retryClaim() = change { s ->
-        require(s.str("role") == "waiting" && clock() - s.getLong("waitingSince") >= 30000)
+        require(
+            s.str("role") == "waiting" &&
+                clock() - s.getLong("waitingSince") >= PAIRING_RETRY_MILLIS
+        )
         s.array("outbox")
             .items()
             .filter { it.str("kind") == "claim" }
